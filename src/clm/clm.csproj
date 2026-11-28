@@ -4,7 +4,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>clm</AssemblyName>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <PackageId>CmakeLibManager</PackageId>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
