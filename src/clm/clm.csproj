@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>clm</AssemblyName>
+    <Version>0.10.0</Version>
+    <PackageId>CmakeLibManager</PackageId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- dotnet pack + dotnet tool install -g: `clm` on PATH for the terminal. Claude Code (.mcp.json) starts the
+         self-contained copy the VS extension brings and installs to %LOCALAPPDATA%\CmakeLibManager\bin instead. -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>clm</ToolCommandName>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\nupkg</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CmakeLibManager.Core\CmakeLibManager.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
+  </ItemGroup>
+
+</Project>

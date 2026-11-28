@@ -1,0 +1,336 @@
+<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:vs="http://schemas.microsoft.com/visualstudio/extensibility/2022/xaml"
+              xmlns:styles="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0">
+  <!-- The theme's text colour is inherited by everything below, including the item templates: implicit
+       TextBlock styles do not reach into those, and their text would otherwise be black (unreadable in dark mode). -->
+  <DockPanel Margin="4" TextElement.Foreground="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}">
+    <DockPanel.Resources>
+      <BooleanToVisibilityConverter x:Key="Visible" />
+      <Style TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style TargetType="Button" BasedOn="{StaticResource {x:Static styles:VsResourceKeys.ButtonStyleKey}}">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Margin" Value="0,1,4,1" />
+      </Style>
+      <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Static styles:VsResourceKeys.CheckBoxStyleKey}}">
+        <Setter Property="Margin" Value="0,2" />
+      </Style>
+      <Style TargetType="TextBox" BasedOn="{StaticResource {x:Static styles:VsResourceKeys.TextBoxStyleKey}}">
+        <Setter Property="Margin" Value="0,1,4,3" />
+      </Style>
+      <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Static styles:VsResourceKeys.ComboBoxStyleKey}}">
+        <Setter Property="Margin" Value="0,1,4,1" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="MinWidth" Value="70" />
+      </Style>
+      <!-- Tree node: a flat toggle with an arrow, like the nodes in Solution Explorer. -->
+      <Style x:Key="Node" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ToggleButton">
+              <DockPanel Background="Transparent">
+                <TextBlock x:Name="Arrow" DockPanel.Dock="Left" Text="▸" Width="14" VerticalAlignment="Center"
+                           Foreground="{TemplateBinding Foreground}" />
+                <ContentPresenter VerticalAlignment="Center" />
+              </DockPanel>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Arrow" Property="Text" Value="▾" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </DockPanel.Resources>
+
+    <!-- Toolbar and project line -->
+    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <WrapPanel>
+        <Button Content="Refresh" Command="{Binding RefreshCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Fetch every dependency from its git server and show which ones have new commits.&#x0a;Changes nothing in the project." />
+        <Button Content="Update all" Command="{Binding UpdateAllCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Update every dependency that is behind or whose GIT_TAG was changed.&#x0a;Pinned, local and locally edited clones are left alone.&#x0a;No cache is cleared: the next build recompiles only what changed." />
+        <Button Content="Add dependency…" Command="{Binding ShowCatalogCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Show the template's dependency catalog (the 'dependencies' branch of QT_cmake_library_template)&#x0a;and add one of them to this project." />
+        <Button Content="Used by…" Command="{Binding ShowConsumersCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Show the template projects next to this one (in the same parent folder) that use this library,&#x0a;and whether their copy is behind. Update moves their copy forward." />
+        <Button Content="Project…" Command="{Binding ShowProjectCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Project settings in the root CMakeLists.txt: C++ standard, Qt, Qt modules, examples, unit tests." />
+        <Button Content="Release…" Command="{Binding ShowReleaseCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Set the library version, freeze the dependencies and publish a release." />
+        <Button Content="Settings…" Command="{Binding ShowSettingsCommand}"
+                ToolTip="Settings for every project on this computer." />
+        <Button Content="Choose folder…" Command="{Binding ChooseFolderCommand}" IsEnabled="{Binding Idle}"
+                ToolTip="Pick a template project folder by hand.&#x0a;Only needed when the folder open in Visual Studio is not found as a template project&#x0a;(one with '## Template version:' in its root CMakeLists.txt). While one is open, that one is shown." />
+      </WrapPanel>
+      <TextBlock Text="{Binding Header}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" />
+    </StackPanel>
+
+    <!-- Status / result of the last action -->
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,6,0,0" />
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+      <!-- Catalog: dependencies of the template that this project doesn't have yet -->
+      <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowCatalog, Converter={StaticResource Visible}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Hide" Command="{Binding HideCommand}" ToolTip="Hide the catalog" />
+          <TextBlock Text="Template catalog" FontWeight="SemiBold" />
+        </DockPanel>
+        <ItemsControl ItemsSource="{Binding CatalogRows}" Grid.IsSharedSizeScope="True"
+                      IsEnabled="{Binding Idle}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ToolTip="{Binding ToolTip}" Margin="0,1">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="CatalogName" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Name}" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="{Binding Description}" Opacity="0.75" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="2" Content="Add" Margin="4,1,4,1" Command="{Binding AddCommand}" ToolTip="{Binding ToolTip}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <!-- Line between this panel and the dependency list -->
+        <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+      </StackPanel>
+
+      <!-- Projects that use this library -->
+      <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowConsumers, Converter={StaticResource Visible}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Hide" Command="{Binding HideCommand}" ToolTip="Hide this list" />
+          <TextBlock Text="Used by" FontWeight="SemiBold" />
+        </DockPanel>
+        <ItemsControl ItemsSource="{Binding ConsumerRows}" Grid.IsSharedSizeScope="True" IsEnabled="{Binding Idle}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ToolTip="{Binding ToolTip}" Margin="0,1">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="ConsumerName" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Name}" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Text="{Binding State}" Opacity="0.75" TextTrimming="CharacterEllipsis" />
+                <Button Grid.Column="2" Content="Update" Margin="4,1,4,1" Command="{Binding UpdateCommand}" ToolTip="{Binding UpdateToolTip}"
+                        Visibility="{Binding CanUpdate, Converter={StaticResource Visible}}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding ConsumersNote}" Opacity="0.75" TextWrapping="Wrap" Visibility="{Binding HasConsumersNote, Converter={StaticResource Visible}}" />
+        <!-- Line between this panel and the dependency list -->
+        <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+      </StackPanel>
+
+      <!-- Release: version and frozen dependencies -->
+      <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowRelease, Converter={StaticResource Visible}}" IsEnabled="{Binding Idle}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Hide" Command="{Binding HideCommand}" ToolTip="Hide the release tools" />
+          <TextBlock Text="Release" FontWeight="SemiBold" />
+        </DockPanel>
+        <DockPanel Margin="0,2">
+          <TextBlock Text="Version" Width="52" Opacity="0.75" />
+          <!-- Docked right in reverse: shown as +major +minor +patch -->
+          <Button DockPanel.Dock="Right" Content="+patch" Command="{Binding BumpPatchCommand}" ToolTip="1.2.3 -> 1.2.4" />
+          <Button DockPanel.Dock="Right" Content="+minor" Command="{Binding BumpMinorCommand}" ToolTip="1.2.3 -> 1.3.0" />
+          <Button DockPanel.Dock="Right" Content="+major" Command="{Binding BumpMajorCommand}" ToolTip="1.2.3 -> 2.0.0" />
+          <TextBox Text="{Binding Version}" Margin="0,0,4,0"
+                   ToolTip="LIBRARY_VERSION in CMakeLists.txt. Type a new one (x.y.z) and leave the box to set it." />
+        </DockPanel>
+        <WrapPanel Margin="0,2">
+          <Button Content="Freeze dependencies" Command="{Binding FreezeCommand}"
+                  ToolTip="Before tagging a release: GIT_TAG of every dependency that follows a branch (e.g. main) becomes the commit&#x0a;its clone is on now, so a fresh clone of the release builds exactly what you tested.&#x0a;The branch is kept in a comment. Refused for clones with uncommitted or unpushed changes." />
+          <Button Content="Unfreeze" Command="{Binding UnfreezeCommand}"
+                  ToolTip="After the release: every frozen GIT_TAG goes back to its branch." />
+          <Button Content="Publish release…" Command="{Binding PublishCommand}"
+                  ToolTip="Publish this version as v&lt;version&gt;: freeze, commit 'Release v&lt;version&gt;', tag, unfreeze, push branch and tag,&#x0a;and create the GitHub release with the commits since the last tag. Shows the plan and asks first.&#x0a;Set a new version first; other uncommitted changes must be committed." />
+        </WrapPanel>
+        <!-- Line between this panel and the dependency list -->
+        <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+      </StackPanel>
+
+      <!-- Project settings: root CMakeLists.txt -->
+      <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowProject, Converter={StaticResource Visible}}" IsEnabled="{Binding Idle}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Hide" Command="{Binding HideCommand}" ToolTip="Hide the project settings" />
+          <TextBlock Text="Project settings" FontWeight="SemiBold" />
+        </DockPanel>
+        <ItemsControl ItemsSource="{Binding ProjectRows}" Grid.IsSharedSizeScope="True">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ToolTip="{Binding ToolTip}" Margin="0,1">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" SharedSizeGroup="ProjectSettingName" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{Binding Name}" Margin="0,0,8,0" VerticalAlignment="Top" Padding="0,3,0,0" />
+                <CheckBox Grid.Column="1" IsChecked="{Binding On}" VerticalAlignment="Center" Margin="0"
+                          Visibility="{Binding IsBool, Converter={StaticResource Visible}}" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}"
+                          Visibility="{Binding IsChoice, Converter={StaticResource Visible}}" />
+                <!-- Qt modules: one button per module (click removes it), then a combo box of the installed ones to add -->
+                <StackPanel Grid.Column="1" Visibility="{Binding IsList, Converter={StaticResource Visible}}">
+                  <ItemsControl ItemsSource="{Binding Modules}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding Label}" Command="{Binding RemoveCommand}" ToolTip="{Binding ToolTip}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <DockPanel ToolTip="Add a Qt module (the modules of the Qt the build found). The next build re-runs CMake and recompiles the project.">
+                    <TextBlock Text="add" Opacity="0.75" Margin="0,0,6,0" />
+                    <ComboBox ItemsSource="{Binding AddChoices}" SelectedItem="{Binding AddModule}" MinWidth="120" />
+                  </DockPanel>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Note}" Opacity="0.75" Margin="8,0,0,2" TextWrapping="Wrap"
+                           Visibility="{Binding HasNote, Converter={StaticResource Visible}}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <!-- Line between this panel and the dependency list -->
+        <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+      </StackPanel>
+
+      <!-- Settings (per user, read by clm / Claude's MCP server; Claude can't change them) -->
+      <StackPanel Margin="0,0,0,8" Visibility="{Binding ShowSettings, Converter={StaticResource Visible}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Hide" Command="{Binding HideCommand}" ToolTip="Hide the settings" />
+          <TextBlock Text="Settings" FontWeight="SemiBold" />
+        </DockPanel>
+        <!-- Label beside the box, not inside: the VS CheckBox style would give it its own (non-theme) colour. -->
+        <DockPanel Background="Transparent"
+                   ToolTip="Off: Claude creates GitHub issues only in repos of the project's own owner&#x0a;(e.g. a dependency of me/MyLib in me/...). On: also in other owners' repos.&#x0a;Closing is always limited to the project's own repo.&#x0a;Applies to every project on this computer. Only you can change it here.">
+          <CheckBox DockPanel.Dock="Left" IsChecked="{Binding AllowIssuesOnOtherOwners}" Margin="0,2,6,2" />
+          <TextBlock Text="Allow issues in other owners' repos" TextWrapping="Wrap" />
+        </DockPanel>
+        <!-- Line between this panel and the dependency list -->
+        <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />
+      </StackPanel>
+
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Margin="0,1">
+              <!-- Node header: name, state, actions -->
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="GIT" ToolTip="{Binding GitToolTip}" Command="{Binding OpenGitCommand}"
+                        Visibility="{Binding HasGitUrl, Converter={StaticResource Visible}}" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                            IsEnabled="{Binding DataContext.Idle, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                  <Button Content="Update" Command="{Binding UpdateCommand}"
+                          ToolTip="Move this dependency's clone to the newest commit of its branch (or to the changed GIT_TAG).&#x0a;No cache is cleared: the next build recompiles only what changed."
+                          Visibility="{Binding CanUpdate, Converter={StaticResource Visible}}" />
+                  <Button Content="Revert" Command="{Binding RevertCommand}"
+                          ToolTip="Go back to the commit before the last update.&#x0a;Clicking it again redoes the update."
+                          Visibility="{Binding CanRevert, Converter={StaticResource Visible}}" />
+                </StackPanel>
+                <ToggleButton Style="{StaticResource Node}" IsChecked="{Binding Expanded}">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Margin="8,0,6,0">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                          <Setter Property="Opacity" Value="0.75" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Attention}" Value="True">
+                              <Setter Property="FontWeight" Value="Bold" />
+                              <Setter Property="Opacity" Value="1" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
+                </ToggleButton>
+              </DockPanel>
+              <TextBlock Text="{Binding Note}" Opacity="0.75" Margin="14,0,0,0" TextWrapping="Wrap"
+                         Visibility="{Binding HasNote, Converter={StaticResource Visible}}" />
+
+              <!-- Children -->
+              <StackPanel Margin="14,0,0,4" Visibility="{Binding Expanded, Converter={StaticResource Visible}}">
+                <DockPanel Visibility="{Binding HasVia, Converter={StaticResource Visible}}"
+                           ToolTip="A dependency of this dependency: its .cmake file comes with that clone, not with this project.">
+                  <TextBlock Text="Via" Width="52" Opacity="0.75" />
+                  <TextBlock Text="{Binding Via}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <DockPanel Visibility="{Binding HasCurrent, Converter={StaticResource Visible}}">
+                  <TextBlock Text="Current" Width="52" Opacity="0.75" />
+                  <TextBlock Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <DockPanel Visibility="{Binding HasLatest, Converter={StaticResource Visible}}">
+                  <TextBlock Text="Latest" Width="52" Opacity="0.75" />
+                  <TextBlock Text="{Binding Latest}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <DockPanel Visibility="{Binding HasRebuild, Converter={StaticResource Visible}}"
+                           ToolTip="What the next build recompiles after this update: every object file whose source or included headers change,&#x0a;from Ninja's records of the last build of the active preset. Targets that link them relink.">
+                  <TextBlock Text="Rebuild" Width="52" Opacity="0.75" VerticalAlignment="Top" />
+                  <TextBlock Text="{Binding Rebuild}" TextWrapping="Wrap" />
+                </DockPanel>
+                <ToggleButton Style="{StaticResource Node}" IsChecked="{Binding ShowCommits}" Margin="0,2,0,0"
+                              ToolTip="Show the commit messages"
+                              Visibility="{Binding HasCommits, Converter={StaticResource Visible}}">
+                  <TextBlock Text="{Binding Changes}" TextTrimming="CharacterEllipsis" />
+                </ToggleButton>
+                <TextBlock Text="{Binding Commits}" Opacity="0.85" Margin="14,0,0,2" TextWrapping="Wrap"
+                           Visibility="{Binding ShowCommits, Converter={StaticResource Visible}}" />
+
+                <TextBlock Text="Settings" Opacity="0.75" Margin="0,4,0,0"
+                           Visibility="{Binding HasSettings, Converter={StaticResource Visible}}" />
+                <!-- Property grid: name | value. The name column is as wide as the longest name of this dependency. -->
+                <ItemsControl ItemsSource="{Binding Settings}" Grid.IsSharedSizeScope="True">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ToolTip="{Binding ToolTip}" Margin="0,1">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto" SharedSizeGroup="SettingName" />
+                          <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto" />
+                          <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="{Binding Name}" Margin="0,0,8,0" />
+                        <CheckBox Grid.Column="1" IsChecked="{Binding On}" VerticalAlignment="Center" Margin="0"
+                                  Visibility="{Binding IsBool, Converter={StaticResource Visible}}" />
+                        <TextBox Grid.Column="1" Text="{Binding Text}" Margin="0,0,4,0"
+                                 Visibility="{Binding IsText, Converter={StaticResource Visible}}" />
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Note}" Opacity="0.75" Margin="8,0,0,2" TextWrapping="Wrap"
+                                   Visibility="{Binding HasNote, Converter={StaticResource Visible}}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- In the expanded node only, so it isn't clicked by accident -->
+                <Button Content="Remove dependency" HorizontalAlignment="Left" Margin="0,4,4,1"
+                        Command="{Binding RemoveCommand}" ToolTip="{Binding RemoveToolTip}"
+                        IsEnabled="{Binding DataContext.Idle, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                        Visibility="{Binding CanRemove, Converter={StaticResource Visible}}" />
+              </StackPanel>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</DataTemplate>

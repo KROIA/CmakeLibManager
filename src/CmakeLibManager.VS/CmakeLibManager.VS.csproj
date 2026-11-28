@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.7.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.Extensibility.Sdk" Version="17.14.40608" />
+    <PackageReference Include="Microsoft.VisualStudio.Extensibility.Build" Version="17.14.40608" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Remote UI: the XAML is sent to VS as text, never compiled here. -->
+    <EmbeddedResource Include="DependenciesControl.xaml" LogicalName="CmakeLibManager.VS.DependenciesControl.xaml" />
+    <None Remove="DependenciesControl.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CmakeLibManager.Core\CmakeLibManager.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Release VSIX: brings clm (CLI + MCP server for Claude Code) as one self-contained clm.exe, so the user's machine
+       needs neither .NET nor the dotnet tool. The extension copies it to %LOCALAPPDATA%\CmakeLibManager\bin (ClmInstall). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ClmPublishDir>$(MSBuildProjectDirectory)\obj\clm-publish\</ClmPublishDir>
+    <DotnetExe>$(DOTNET_HOST_PATH)</DotnetExe>
+    <DotnetExe Condition="'$(DotnetExe)' == ''">dotnet</DotnetExe>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- Content: the Extensibility SDK puts Content items into the VSIX (IncludeInVSIX). -->
+    <Content Include="$(ClmPublishDir)clm.exe" Link="clm\clm.exe" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PublishClm" BeforeTargets="BeforeBuild" Condition="'$(Configuration)' == 'Release'">
+    <!-- Own artifacts folder: does not touch the obj/bin of a clm build running in parallel. -->
+    <Exec Command="&quot;$(DotnetExe)&quot; publish &quot;$(MSBuildProjectDirectory)\..\clm\clm.csproj&quot; -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none --artifacts-path &quot;$(MSBuildProjectDirectory)\obj\clm-artifacts&quot; -o &quot;$(ClmPublishDir.TrimEnd('\'))&quot; -nologo -v q" />
+  </Target>
+
+</Project>

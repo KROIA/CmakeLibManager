@@ -1,0 +1,46 @@
+# Pushing a tag v<x.y.z> (= <Version> in CmakeLibManager.VS.csproj) runs the self-check, builds the VSIX, the standalone
+# clm.exe and the dotnet tool package, and publishes them as a GitHub release for the tag.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create the release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x   # the runtime clm and the self-check run on
+
+      - name: Tag matches the VSIX version
+        run: |
+          $v = (Select-String -Path src/CmakeLibManager.VS/CmakeLibManager.VS.csproj -Pattern '<Version>(.+)</Version>').Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but the VSIX version is $($v). Raise <Version> in CmakeLibManager.VS.csproj or tag v$($v)." }
+
+      - name: Self-check
+        run: dotnet run --project tests/CoreCheck
+
+      - name: Build the VSIX (bundles clm.exe)
+        run: dotnet build src/CmakeLibManager.VS -c Release
+
+      - name: Pack the dotnet tool
+        run: dotnet pack src/clm -c Release
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME --title "CmakeLibManager $env:GITHUB_REF_NAME" --generate-notes `
+            src/CmakeLibManager.VS/bin/Release/net8.0-windows8.0/CmakeLibManager.VS.vsix `
+            src/CmakeLibManager.VS/obj/clm-publish/clm.exe `
+            (Get-ChildItem nupkg/*.nupkg).FullName
