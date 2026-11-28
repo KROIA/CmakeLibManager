@@ -36,7 +36,7 @@ public static class Git
     /// After <paramref name="timeout"/> the process tree is killed (TimedOut, with the output so far).
     /// </summary>
     public static async Task<GitResult> ExecAsync(string exe, IEnumerable<string> args, string? input = null,
-        string? workDir = null, TimeSpan? timeout = null, CancellationToken ct = default)
+        string? workDir = null, TimeSpan? timeout = null, CancellationToken ct = default, IReadOnlyDictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -54,6 +54,7 @@ public static class Git
         foreach (var a in args) psi.ArgumentList.Add(a);
         // Never wait for a terminal credential prompt: VS and MCP run this without a terminal.
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
 
         Process p;
         try { p = Process.Start(psi)!; }

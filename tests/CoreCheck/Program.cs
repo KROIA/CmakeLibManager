@@ -196,6 +196,10 @@ try
         "verdict: exit code 1 = passed, 0 = failed, the result line wins, other codes are crashes");
     var testDir = Path.Combine(tmp, "tests");
     Directory.CreateDirectory(testDir);
+    // Qt's bin folder goes on the test run's PATH (windeployqt may not copy every DLL into build/<Config>).
+    Directory.CreateDirectory(Path.Combine(testDir, "Qt", "bin"));
+    File.WriteAllText(Path.Combine(testDir, "QtCache.txt"), $"Qt5Core_DIR:PATH={Path.Combine(testDir, "Qt").Replace('\\', '/')}/lib/cmake/Qt5Core\n");
+    Check(QtDeploy.QtPrefix(Path.Combine(testDir, "QtCache.txt")) == Path.Combine(testDir, "Qt"), "the Qt prefix comes from Qt5Core_DIR in CMakeCache.txt");
     File.WriteAllText(Path.Combine(testDir, "out.txt"), """
         Running 2 tests...
          +-All Tests: FAIL
@@ -348,7 +352,7 @@ try
         Check(tools.SetEquals(["project_info", "list_dependencies", "dependency_changes", "update_dependency", "revert_dependency",
             "list_settings", "set_setting", "list_catalog", "add_dependency", "remove_dependency",
             "list_consumers", "freeze_dependencies", "unfreeze_dependencies", "set_version", "publish_release", "open_in_vs", "build_in_vs",
-            "run_unit_tests", "list_project_settings", "set_project_setting", "list_issues", "get_issue", "create_issue", "close_issue"]), "MCP lists the tools");
+            "deploy_qt", "run_unit_tests", "list_project_settings", "set_project_setting", "list_issues", "get_issue", "create_issue", "close_issue"]), "MCP lists the tools");
         var testCall = await client.CallToolAsync("run_unit_tests", new Dictionary<string, object?>());
         Check(testCall.IsError == true && string.Concat(testCall.Content.OfType<TextContentBlock>().Select(b => b.Text)).Contains("no Ninja build"), "MCP run_unit_tests explains why it can't");
         var issueCall = await client.CallToolAsync("create_issue", new Dictionary<string, object?> { ["title"] = "t", ["body"] = "b", ["kind"] = "bug", ["dependency"] = "Foo" });

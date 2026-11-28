@@ -32,7 +32,8 @@ const string Help = """
                                  publish LIBRARY_VERSION as v<version>: freeze, commit, tag, unfreeze, push,
                                  GitHub release with notes. Without --yes only shows the plan and notes
       clm open <file> [line]     open a file in the Visual Studio that has this project open
-      clm build                  Build All in that Visual Studio, wait, print the Error List's errors
+      clm build                  Build All in that Visual Studio, wait, print the Error List's errors, then deploy Qt
+      clm deploy                 copy the Qt DLLs each built exe needs next to it (windeployqt, missing files only)
       clm test [<name>] [--timeout <s>]
                                  run the unit test exes of the active build (one or all) and report
                                  PASSED / FAILED / CRASHED per exe (they exit with 1 when they pass)
@@ -73,7 +74,7 @@ var command = rest.Count > 0 ? rest[0] : "status";
 var names = rest.Skip(1).ToList();
 
 if (command is "help" or "-h" or "--help") { Console.WriteLine(Help); return 0; }
-if (command is not ("status" or "update" or "revert" or "mcp" or "init-mcp" or "set" or "catalog" or "add" or "remove" or "impact" or "consumers" or "freeze" or "unfreeze" or "version" or "open" or "build" or "issues" or "issue" or "report" or "close-issue" or "project" or "release" or "test")) { Console.Error.WriteLine($"unknown command '{command}'\n\n{Help}"); return 1; }
+if (command is not ("status" or "update" or "revert" or "mcp" or "init-mcp" or "set" or "catalog" or "add" or "remove" or "impact" or "consumers" or "freeze" or "unfreeze" or "version" or "open" or "build" or "issues" or "issue" or "report" or "close-issue" or "project" or "release" or "test" or "deploy")) { Console.Error.WriteLine($"unknown command '{command}'\n\n{Help}"); return 1; }
 if (command == "mcp") return await Mcp.RunAsync(projectDir);
 
 var project = TemplateProject.Find(projectDir);
@@ -184,6 +185,11 @@ if (command == "test")
         return runs.All(r => r.Outcome == TestOutcome.Passed) ? 0 : 1;   // clm's own exit code: 0 = all passed
     }
     catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
+}
+if (command == "deploy")
+{
+    Console.WriteLine(string.Join("\n", await QtDeploy.RunAsync(project)));
+    return 0;
 }
 if (command is "open" or "build")
 {

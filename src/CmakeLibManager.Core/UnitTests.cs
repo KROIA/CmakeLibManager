@@ -52,6 +52,7 @@ public static class UnitTests
         {
             var detail = r.Outcome is TestOutcome.Passed or TestOutcome.Failed ? $"{r.Passed} passed, {r.Failed} failed" : r.Exit;
             sb.Append($"  {r.OutcomeText,-10} {r.Name.PadRight(w)}{detail}{(r.Duration > TimeSpan.Zero ? $"   {r.Duration.TotalSeconds:0.0} s" : "")}\n");
+            sb.Append($"      {r.Exe}\n");
             foreach (var f in r.Failures) sb.Append($"      {f}\n");
             foreach (var n in r.Notes) sb.Append($"      note: {n}\n");
         }
@@ -98,18 +99,31 @@ public static class UnitTests
         // No "has stopped working" or "DLL not found" dialogs (the test exes inherit the error mode): the run reports them instead.
         // ponytail: debug CRT assertion dialogs still appear; the timeout ends those runs.
         SetErrorMode(0x8003);   // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX
+        var qt = QtDeploy.QtPrefix(Path.Combine(p.BuildDir!, "CMakeCache.txt"));
         var runs = new List<TestRun>();
         foreach (var (n, exe, folder) in chosen)
-            runs.Add(await RunOneAsync(n, exe, timeout, File.Exists(exe) && Stale(exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, folder)), ct));
+        {
+            var deploy = await QtDeploy.RunAsync(p, [exe], ct);   // copies Qt DLLs the template's deploy missed
+            var run = await RunOneAsync(n, exe, timeout, File.Exists(exe) && Stale(exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, folder)), ct, qt);
+            runs.Add(run with { Notes = [.. run.Notes, .. deploy.Where(l => l.Contains("failed"))] });
+        }
         return runs;
     }
 
-    /// <summary>Runs one test exe in its own folder (where the Qt DLLs are deployed) and judges it.</summary>
-    public static async Task<TestRun> RunOneAsync(string name, string exe, TimeSpan timeout, bool stale = false, CancellationToken ct = default)
+    /// <summary>
+    /// Runs one test exe in its own folder and judges it. Qt's bin folder goes on PATH after the exe's folder (Windows looks
+    /// there first), so DLLs windeployqt didn't copy next to it still load, and its plugins folder on QT_PLUGIN_PATH.
+    /// </summary>
+    public static async Task<TestRun> RunOneAsync(string name, string exe, TimeSpan timeout, bool stale = false, CancellationToken ct = default, string? qtPrefix = null)
     {
         if (!File.Exists(exe)) return new(name, exe, TestOutcome.NotBuilt, "", 0, 0, [], ["not built yet: build first (build_in_vs / clm build)"], "", TimeSpan.Zero);
         var watch = Stopwatch.StartNew();
-        var r = await Git.ExecAsync(exe, [], workDir: Path.GetDirectoryName(exe), timeout: timeout, ct: ct);
+        var env = qtPrefix == null ? null : new Dictionary<string, string>
+        {
+            ["PATH"] = Path.Combine(qtPrefix, "bin") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+            ["QT_PLUGIN_PATH"] = Path.Combine(qtPrefix, "plugins"),
+        };
+        var r = await Git.ExecAsync(exe, [], workDir: Path.GetDirectoryName(exe), timeout: timeout, ct: ct, env: env);
         var (result, passed, failed, failures) = Parse(r.Out);
         var (outcome, exit, note) = Judge(r.ExitCode, r.TimedOut, result, timeout);
         var notes = new List<string>();

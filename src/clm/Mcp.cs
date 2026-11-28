@@ -39,7 +39,9 @@ sealed class Mcp(string root)
                 which they see, and returns the errors. Don't run cmake or ninja yourself: a plain terminal lacks the
                 compiler environment Visual Studio sets up. To show the user a place in the code, use open_in_vs.
                 To run the unit tests, use run_unit_tests, not the test exes: they exit with 1 when they PASS (0 = failed),
-                and run_unit_tests says plainly what passed. For a release: set_version, then publish_release (dry run first).
+                and run_unit_tests says plainly what passed.
+                Finish normal work with a plain git commit: no push, no tag, no release. The user pushes by hand.
+                Only when the user asks for a release: set_version, then publish_release (dry run first).
                 When the user notes a bug or a wish for one of the libraries this project uses, create_issue files it in that
                 library's GitHub repo, so whoever works on that library later finds it with list_issues there. When working on
                 this library, list_issues shows what was asked of it; close_issue with a comment when done.
@@ -239,7 +241,7 @@ sealed class Mcp(string root)
     }
 
     [McpServerTool(Name = "set_version", Destructive = false)]
-    [Description("Sets LIBRARY_VERSION in the project's CMakeLists.txt. The next build re-runs CMake (the version header is generated from it).")]
+    [Description("Sets LIBRARY_VERSION in the project's CMakeLists.txt, for a release the user asked for. The next build re-runs CMake (the version header is generated from it).")]
     public object SetVersion([Description("x.y.z, or major / minor / patch to bump the current version")] string version)
     {
         var p = Project();
@@ -249,6 +251,7 @@ sealed class Mcp(string root)
 
     [McpServerTool(Name = "publish_release", Destructive = true, OpenWorld = true)]
     [Description("""
+        Only when the user asks for a release; normal work ends with a plain git commit that the user pushes.
         Publishes LIBRARY_VERSION (see set_version) as release v<version>: freezes the dependencies, commits "Release vX", tags vX,
         unfreezes and commits, pushes the branch and the tag together, and creates the GitHub release with notes (your text, the
         commits since the previous tag, the dependency versions). Always call it with dryRun=true first and show the user the plan
@@ -288,7 +291,7 @@ sealed class Mcp(string root)
             exitCodes = UnitTests.ExitCodes,
             tests = runs.Select(r => new
             {
-                name = r.Name, outcome = r.OutcomeText, passed = r.Passed, failed = r.Failed, failures = r.Failures, notes = r.Notes,
+                name = r.Name, exe = r.Exe, outcome = r.OutcomeText, passed = r.Passed, failed = r.Failed, failures = r.Failures, notes = r.Notes,
                 exit = r.Exit, seconds = Math.Round(r.Duration.TotalSeconds, 1),
                 outputTail = r.Outcome == TestOutcome.Passed ? null : UnitTests.Tail(r.Output, 40),
             }),
@@ -401,12 +404,25 @@ sealed class Mcp(string root)
     [Description("""
         Runs Build All (Ctrl+Shift+B) in the Visual Studio that has this project open, waits until it is done and returns
         the errors of VS's Error List (file(line): message; at most 50) and the number of warnings. The user sees the build in VS.
-        The Error List may also show IntelliSense errors, depending on its filter.
+        The Error List may also show IntelliSense errors, depending on its filter. After a build without errors it copies
+        the Qt DLLs each exe needs next to it (see deploy_qt).
         """)]
     public async Task<object> BuildInVs(CancellationToken ct)
     {
         try { return await VisualStudio.BuildAsync(Project(), ct); }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { throw new McpException(e.Message); }
+    }
+
+    [McpServerTool(Name = "deploy_qt", Destructive = false, Idempotent = true)]
+    [Description("""
+        Copies the Qt DLLs and plugins every exe of the active build needs into its folder (windeployqt, one exe after another;
+        only missing or older files). Use it when an exe fails with a missing Qt DLL (0xC0000135) after the user built in VS
+        themselves; build_in_vs and run_unit_tests already do it. Skipped when QT_DEPLOY is OFF.
+        """)]
+    public async Task<object> DeployQt(CancellationToken ct)
+    {
+        var p = Project();
+        return new { project = p.LibraryName, report = string.Join("\n", await QtDeploy.RunAsync(p, ct: ct)) };
     }
 
     static object Describe(Dependency d) => new

@@ -61,7 +61,10 @@ public static class VisualStudio
         var head = (seen ? "Build finished" : "Visual Studio showed no running build (it may have been up to date)")
             + $": {errors.Count} error{(errors.Count == 1 ? "" : "s")}, {warnings} warning{(warnings == 1 ? "" : "s")} in the Error List."
             + (errorsHidden ? " The Error List's Errors filter is off, so errors are not counted: turn it on in Visual Studio." : "");
-        return errors.Count == 0 ? head : head + "\n" + string.Join("\n", errors);
+        if (errors.Count > 0) return head + "\n" + string.Join("\n", errors);
+        if (errorsHidden) return head;
+        // Built: copy the Qt DLLs the template's POST_BUILD deploy missed, so every exe runs from the build folder.
+        return head + "\n" + string.Join("\n", await QtDeploy.RunAsync(p, ct: ct));
     }
 
     /// <summary>
