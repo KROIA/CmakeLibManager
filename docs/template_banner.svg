@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="100" viewBox="0 0 440 100" role="img" aria-label="QT_cmake_library_template: the CMake template these projects are made from">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D232E"/>
+      <stop offset="1" stop-color="#29313F"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4BBF66"/>
+      <stop offset="1" stop-color="#23895A"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="439" height="99" rx="12" fill="url(#bg)" stroke="#FFFFFF" stroke-opacity="0.14"/>
+  <circle cx="420" cy="0" r="56" fill="#4BBF66" fill-opacity="0.07"/>
+
+  <!-- icon: stacked layers (the template's structure) -->
+  <rect x="20" y="22" width="56" height="56" rx="14" fill="url(#accent)"/>
+  <path d="M48 36 L64 44 L48 52 L32 44 Z" fill="#FFFFFF"/>
+  <path d="M32 51 L48 59 L64 51" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.85"/>
+  <path d="M32 58 L48 66 L64 58" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.6"/>
+
+  <g font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif">
+    <text x="92" y="42" font-size="18" font-weight="700" fill="#FFFFFF">QT_cmake_library_template</text>
+    <text x="92" y="63" font-size="13" fill="#C9D1D9">The CMake template these projects are made from</text>
+    <text x="92" y="83" font-size="11" fill="#8B949E" font-family="Consolas, 'SF Mono', Menlo, monospace">github.com/KROIA/QT_cmake_library_template</text>
+  </g>
+  <path d="M408 20 l10 -10 m-7 0 h7 v7" fill="none" stroke="#8B949E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -6,10 +6,11 @@ change settings, publish releases, run the unit tests, build in VS and file GitH
 
 ## Related repositories
 
-- [QT_cmake_library_template](https://github.com/KROIA/QT_cmake_library_template): the CMake template these projects are made from.
-  Its `dependencies` branch is the dependency catalog that "Add dependency" offers.
-- [CmakeLibCreator](https://github.com/KROIA/CmakeLibCreator): creates new projects from the template and upgrades existing ones
-  to a newer template. CmakeLibManager does neither; it works on projects that already exist.
+<a href="https://github.com/KROIA/QT_cmake_library_template"><img src="docs/template_banner.svg" width="400" alt="QT_cmake_library_template: the CMake template these projects are made from"></a>
+<a href="https://github.com/KROIA/CmakeLibCreator"><img src="docs/creator_banner.svg" width="400" alt="CmakeLibCreator: creates new projects, upgrades existing ones"></a>
+
+The template's `dependencies` branch is the catalog that "Add dependency" offers. CmakeLibCreator creates projects and upgrades
+them to a newer template; CmakeLibManager does neither and works on the projects in between.
 
 ## What it does
 

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="100" viewBox="0 0 440 100" role="img" aria-label="CmakeLibCreator: creates new template projects and upgrades existing ones">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D232E"/>
+      <stop offset="1" stop-color="#29313F"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EE9A45"/>
+      <stop offset="1" stop-color="#D2602A"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="439" height="99" rx="12" fill="url(#bg)" stroke="#FFFFFF" stroke-opacity="0.14"/>
+  <circle cx="420" cy="0" r="56" fill="#EE9A45" fill-opacity="0.07"/>
+
+  <!-- icon: a wand with sparkles (create / upgrade) -->
+  <rect x="20" y="22" width="56" height="56" rx="14" fill="url(#accent)"/>
+  <line x1="35" y1="65" x2="54" y2="46" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="54" y1="46" x2="58" y2="42" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.6"/>
+  <path d="M60 30 L61.8 35.2 L67 37 L61.8 38.8 L60 44 L58.2 38.8 L53 37 L58.2 35.2 Z" fill="#FFFFFF"/>
+  <path d="M42 33 L43 36 L46 37 L43 38 L42 41 L41 38 L38 37 L41 36 Z" fill="#FFFFFF" fill-opacity="0.85"/>
+  <path d="M63 52 L64 55 L67 56 L64 57 L63 60 L62 57 L59 56 L62 55 Z" fill="#FFFFFF" fill-opacity="0.85"/>
+
+  <g font-family="'Segoe UI', -apple-system, 'Helvetica Neue', Arial, sans-serif">
+    <text x="92" y="42" font-size="18" font-weight="700" fill="#FFFFFF">CmakeLibCreator</text>
+    <text x="92" y="63" font-size="13" fill="#C9D1D9">Creates new projects, upgrades existing ones</text>
+    <text x="92" y="83" font-size="11" fill="#8B949E" font-family="Consolas, 'SF Mono', Menlo, monospace">github.com/KROIA/CmakeLibCreator</text>
+  </g>
+  <path d="M408 20 l10 -10 m-7 0 h7 v7" fill="none" stroke="#8B949E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
