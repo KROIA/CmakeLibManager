@@ -1,5 +1,5 @@
 # Pushing a tag v<x.y.z> (= <Version> in CmakeLibManager.VS.csproj) runs the self-check, builds the VSIX, the standalone
-# clm.exe and the dotnet tool package, and publishes them as a GitHub release for the tag.
+# clm.exe and the dotnet tool package, and publishes them as a GitHub release for the tag, with changelogs/<x.y.z>.md as its text.
 name: Release
 
 on:
@@ -26,6 +26,7 @@ jobs:
         run: |
           $v = (Select-String -Path src/CmakeLibManager.VS/CmakeLibManager.VS.csproj -Pattern '<Version>(.+)</Version>').Matches[0].Groups[1].Value
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but the VSIX version is $($v). Raise <Version> in CmakeLibManager.VS.csproj or tag v$($v)." }
+          if (-not (Test-Path "changelogs/$v.md")) { throw "changelogs/$v.md is missing: it is the release text (see CHANGELOG.md)." }
 
       - name: Self-check
         run: dotnet run --project tests/CoreCheck
@@ -40,7 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME --title "CmakeLibManager $env:GITHUB_REF_NAME" --generate-notes `
+          gh release create $env:GITHUB_REF_NAME --title "CmakeLibManager $env:GITHUB_REF_NAME" --notes-file "changelogs/$($env:GITHUB_REF_NAME.TrimStart('v')).md" `
             src/CmakeLibManager.VS/bin/Release/net8.0-windows8.0/CmakeLibManager.VS.vsix `
             src/CmakeLibManager.VS/obj/clm-publish/clm.exe `
             (Get-ChildItem nupkg/*.nupkg).FullName

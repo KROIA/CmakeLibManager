@@ -103,4 +103,7 @@ git push origin v0.7.0
 ```
 
 The [Release workflow](.github/workflows/release.yml) runs the self-check, builds the VSIX, `clm.exe` and the nupkg,
-and attaches them to a GitHub release for the tag. It fails if the tag doesn't match the VSIX version.
+and attaches them to a GitHub release for the tag, with `changelogs/<version>.md` as its text. It fails if the tag doesn't
+match the VSIX version or the changelog file is missing. Write the changelog in the format of
+[the template](https://github.com/KROIA/ClaudeCodeTemplate/blob/main/ChangelogTemplates/Default.md) and link it in
+[CHANGELOG.md](CHANGELOG.md).
