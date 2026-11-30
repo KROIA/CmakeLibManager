@@ -58,39 +58,28 @@ public static class SelfUpdate
         return path;
     }
 
-    /// <summary>The VS instance id (vswhere's instanceId) from devenv.isolation.ini in devenv.exe's folder.</summary>
-    public static string InstanceId(string ideDir) =>
-        File.ReadLines(Path.Combine(ideDir, "devenv.isolation.ini")).Select(l => l.Split('=', 2))
-            .FirstOrDefault(kv => kv.Length == 2 && kv[0].Trim().Equals("InstallationID", StringComparison.OrdinalIgnoreCase))?[1].Trim()
-        ?? throw new InvalidOperationException($"no InstallationID in {ideDir}\\devenv.isolation.ini.");
-
     /// <summary>
-    /// PowerShell command that waits until every Visual Studio has closed, then installs the VSIX with the VSIXInstaller of
-    /// <paramref name="ideDir"/> (devenv.exe's folder) into that VS instance, showing a progress window and the result
-    /// (log: %TEMP%\CmakeLibManager-install.log). VSIXInstaller refuses while VS runs, hence the wait. Without /instanceIds
-    /// it can't pick between the manifest's targets and hands over to the VS Installer, which asks for admin and does nothing.
+    /// PowerShell command that waits until every Visual Studio has closed, then installs the VSIX into the VS of
+    /// <paramref name="ideDir"/> (devenv.exe's folder) and shows the result. VisualStudio.Extensibility extensions are
+    /// per-machine (Common7\IDE\VSExtensions): only the VS Installer, elevated, installs them. VSIXInstaller just hands over
+    /// to it and exits with 1, and its silent hand-off (--quiet, not elevated) installs nothing, so setup.exe is started
+    /// here directly: elevated (UAC prompt) and --passive, so its own progress window shows. Log: %TEMP%\dd_setup_*.log.
     /// </summary>
     public static string InstallWhenClosedCommand(string ideDir, string vsix, Version version)
     {
         static string Q(string s) => "'" + s.Replace("'", "''") + "'";
-        var installer = Path.Combine(ideDir, "VSIXInstaller.exe");
-        var args = $"/quiet /instanceIds:{InstanceId(ideDir)} /logFile:CmakeLibManager-install.log \"{vsix}\"";
-        // VS's ServiceHub processes end a moment after devenv; VSIXInstaller would wait for them (at most 20 s here).
+        var installPath = Path.GetFullPath(Path.Combine(ideDir, "..", ".."));
+        var args = $"modify --installPath \"{installPath}\" --vsix \"{vsix}\" --passive --norestart";
+        // VS's ServiceHub processes end a moment after devenv; the installer would wait for them (at most 20 s here).
         return $$"""
             while (Get-Process devenv -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }
             for ($i = 0; $i -lt 40 -and (Get-Process ServiceHub.*, Microsoft.ServiceHub.Controller -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
             Add-Type -AssemblyName System.Windows.Forms
-            [Windows.Forms.Application]::EnableVisualStyles()   # the marquee bar only moves with visual styles
-            $f = New-Object Windows.Forms.Form -Property @{ Text = 'CmakeLibManager update'; Width = 440; Height = 110; StartPosition = 'CenterScreen'; TopMost = $true; FormBorderStyle = 'FixedDialog'; ControlBox = $false }
-            $f.Controls.Add((New-Object Windows.Forms.ProgressBar -Property @{ Style = 'Marquee'; Dock = 'Bottom' }))
-            $f.Controls.Add((New-Object Windows.Forms.Label -Property @{ Text = 'Installing CmakeLibManager {{version}} into Visual Studio...'; Dock = 'Fill'; TextAlign = 'MiddleCenter' }))
-            $f.Show()
-            $p = Start-Process {{Q(installer)}} -ArgumentList {{Q(args)}} -PassThru
-            $null = $p.Handle   # keeps the exit code readable
-            while (-not $p.HasExited) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
-            $f.Close()
-            if ($p.ExitCode -eq 0) { [Windows.Forms.MessageBox]::Show('CmakeLibManager {{version}} is installed. Start Visual Studio to use it.', 'CmakeLibManager update', 'OK', 'Information') }
-            else { [Windows.Forms.MessageBox]::Show("Installing CmakeLibManager {{version}} failed (exit code $($p.ExitCode)). Log: $env:TEMP\CmakeLibManager-install.log", 'CmakeLibManager update', 'OK', 'Error') }
+            $setup = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+            try { $p = Start-Process $setup -ArgumentList {{Q(args)}} -Verb RunAs -PassThru; $null = $p.Handle; $p.WaitForExit(); $code = $p.ExitCode }
+            catch { $code = 'no admin rights given' }
+            if ($code -eq 0 -or $code -eq 3010) { [Windows.Forms.MessageBox]::Show('CmakeLibManager {{version}} is installed. Start Visual Studio to use it.', 'CmakeLibManager update', 'OK', 'Information') }
+            else { [Windows.Forms.MessageBox]::Show("Installing CmakeLibManager {{version}} failed ($code). Log: the newest $env:TEMP\dd_setup_*.log. Or install it by hand from the release page.", 'CmakeLibManager update', 'OK', 'Error') }
             """;
     }
 }
