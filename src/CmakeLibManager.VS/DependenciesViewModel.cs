@@ -25,6 +25,8 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
     string? consumersOf;   // project root the consumers were searched for
     BuildImpact? impact;
     readonly HashSet<string> mcpChecked = new(StringComparer.OrdinalIgnoreCase);
+    static bool updateChecked;   // once per VS session
+    AvailableUpdate? update;
 
     public string? ProjectRoot => project?.Root;
     public bool FetchDue => project != null && (lastFetch.Root != project.Root || DateTime.Now - lastFetch.Time > TimeSpan.FromMinutes(5));
@@ -93,6 +95,12 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
         BumpPatchCommand = new AsyncCommand((_, ct) => SetVersionAsync("patch", ct));
         BumpMinorCommand = new AsyncCommand((_, ct) => SetVersionAsync("minor", ct));
         BumpMajorCommand = new AsyncCommand((_, ct) => SetVersionAsync("major", ct));
+        InstallUpdateCommand = new AsyncCommand((_, ct) => InstallUpdateAsync(ct));
+        UpdatePageCommand = new AsyncCommand((_, _) =>
+        {
+            if (update != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(update.PageUrl) { UseShellExecute = true })?.Dispose();
+            return Task.CompletedTask;
+        });
         PublishCommand = new AsyncCommand(async (_, ct) =>
         {
             // The plan (checks, notes) first, then the user's OK: a push and a public release can't be taken back.
@@ -119,6 +127,14 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
         (ShowCatalog, ShowConsumers, ShowRelease, ShowSettings, ShowProject) = (catalog, consumers, release, settings, project);   // one at a time
 
     [DataMember] public AsyncCommand PublishCommand { get; }
+    [DataMember] public AsyncCommand InstallUpdateCommand { get; }
+    [DataMember] public AsyncCommand UpdatePageCommand { get; }
+    string updateText = "";
+    [DataMember] public string UpdateText { get => updateText; set => SetProperty(ref updateText, value); }
+    bool hasUpdate;
+    [DataMember] public bool HasUpdate { get => hasUpdate; set => SetProperty(ref hasUpdate, value); }
+    bool canInstallUpdate;
+    [DataMember] public bool CanInstallUpdate { get => canInstallUpdate; set => SetProperty(ref canInstallUpdate, value); }
     [DataMember] public AsyncCommand ShowProjectCommand { get; }
     bool showProject;
     [DataMember] public bool ShowProject { get => showProject; set => SetProperty(ref showProject, value); }
@@ -188,6 +204,7 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
     /// <summary>Finds the project of the open folder and fills the table. False when no template project is open.</summary>
     public async Task<bool> LoadAsync(bool fetch, CancellationToken ct)
     {
+        if (!updateChecked) { updateChecked = true; _ = CheckForUpdateAsync(); }
         await gate.WaitAsync(ct);
         Idle = false;
         try
@@ -270,6 +287,54 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             return $"\nclm / .mcp.json left unchanged: {e.Message}";
+        }
+    }
+
+    /// <summary>Looks for a newer release of this extension on GitHub; shows the update line when there is one.</summary>
+    async Task CheckForUpdateAsync()
+    {
+        try
+        {
+            update = await SelfUpdate.CheckAsync(typeof(DependenciesViewModel).Assembly.GetName().Version!);
+            if (update == null) return;
+            UpdateText = $"CmakeLibManager {update.Version} is available (installed: {typeof(DependenciesViewModel).Assembly.GetName().Version!.ToString(3)}).";
+            (HasUpdate, CanInstallUpdate) = (true, true);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            /* offline or GitHub unreachable: no update line, the next VS session tries again */
+        }
+    }
+
+    /// <summary>
+    /// Downloads the VSIX and starts a waiter that installs it once every Visual Studio has closed. The waiter is started
+    /// through WMI, so it is not a child of this extension host and outlives VS. The next VS start brings the new clm.exe,
+    /// and the running clm MCP servers switch to it by themselves.
+    /// </summary>
+    async Task InstallUpdateAsync(CancellationToken ct)
+    {
+        if (update == null || !CanInstallUpdate) return;
+        CanInstallUpdate = false;
+        try
+        {
+            UpdateText = $"Downloading CmakeLibManager {update.Version}…";
+            var vsix = await SelfUpdate.DownloadAsync(update, ct);
+            var installer = System.Diagnostics.Process.GetProcessesByName("devenv")
+                .Select(p => { try { return Path.Combine(Path.GetDirectoryName(p.MainModule!.FileName)!, "VSIXInstaller.exe"); } catch { return null; } finally { p.Dispose(); } })
+                .FirstOrDefault(File.Exists)
+                ?? throw new InvalidOperationException("VSIXInstaller.exe not found next to devenv.exe.");
+            var script = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(SelfUpdate.InstallWhenClosedCommand(installer, vsix)));
+            using var startup = new System.Management.ManagementClass("Win32_ProcessStartup").CreateInstance();
+            startup["ShowWindow"] = (ushort)0;   // hidden
+            using var processes = new System.Management.ManagementClass("Win32_Process");
+            var result = processes.InvokeMethod("Create", [$"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand {script}", null, startup, null]);
+            if (Convert.ToInt32(result) != 0) throw new InvalidOperationException($"could not start the installer (Win32_Process.Create returned {result}).");
+            UpdateText = $"CmakeLibManager {update.Version} is downloaded. Close Visual Studio (every window): it installs then, and the next start uses it.";
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            UpdateText = $"Update failed: {e.Message}  Install it by hand from the release page.";
+            CanInstallUpdate = true;
         }
     }
 

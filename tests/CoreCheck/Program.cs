@@ -369,6 +369,28 @@ try
         Check(call.IsError == true && text.Contains("Known: Foo"), "MCP: unknown dependency is an error that lists the known ones");
     }
 
+    // MCP after an update: the relay swaps in the replaced clm.exe without dropping the connection (a copy, touched here).
+    var clmCopy = Path.Combine(tmp, "clm-bin");
+    foreach (var f in Directory.GetFiles(Path.GetDirectoryName(clm)!)) { Directory.CreateDirectory(clmCopy); File.Copy(f, Path.Combine(clmCopy, Path.GetFileName(f))); }
+    await using (var client = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+    {
+        Name = "clm", Command = Path.Combine(clmCopy, "clm.exe"), Arguments = ["mcp"], WorkingDirectory = proj
+    })))
+    {
+        var changed = new TaskCompletionSource();
+        await using var _ = client.RegisterNotificationHandler("notifications/tools/list_changed", (_, _) => { changed.TrySetResult(); return ValueTask.CompletedTask; });
+        await client.CallToolAsync("project_info", new Dictionary<string, object?>());
+        File.SetLastWriteTimeUtc(Path.Combine(clmCopy, "clm.exe"), DateTime.UtcNow.AddMinutes(1));
+        var swapped = await Task.WhenAny(changed.Task, Task.Delay(30000)) == changed.Task;
+        var after = await client.CallToolAsync("project_info", new Dictionary<string, object?>());
+        Check(swapped && after.IsError != true && string.Concat(after.Content.OfType<TextContentBlock>().Select(b => b.Text)).Contains("App"),
+            "MCP relay restarts the server when clm.exe is replaced and keeps the connection");
+    }
+
+    var latestRelease = """{ "tag_name": "v0.9.0", "html_url": "https://x/r", "assets": [ { "name": "clm.exe", "browser_download_url": "https://x/clm.exe" }, { "name": "CmakeLibManager.VS.vsix", "browser_download_url": "https://x/a.vsix" } ] }""";
+    Check(SelfUpdate.Parse(latestRelease, new Version(0, 8, 0, 0))?.VsixUrl == "https://x/a.vsix" && SelfUpdate.Parse(latestRelease, new Version(0, 9, 0, 0)) == null
+        && SelfUpdate.Parse(latestRelease.Replace(".vsix", ".zip"), new Version(0, 8, 0)) == null, "self-update: a newer release with a VSIX, not the same version");
+
     // Release: freeze, commit, tag, unfreeze, push to the upstream (a bare repo here, so no GitHub release).
     WriteFooDeclaration("main");
     await Must(clone, "checkout", "-q", "main");

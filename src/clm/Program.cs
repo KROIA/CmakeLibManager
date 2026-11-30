@@ -75,7 +75,8 @@ var names = rest.Skip(1).ToList();
 
 if (command is "help" or "-h" or "--help") { Console.WriteLine(Help); return 0; }
 if (command is not ("status" or "update" or "revert" or "mcp" or "init-mcp" or "set" or "catalog" or "add" or "remove" or "impact" or "consumers" or "freeze" or "unfreeze" or "version" or "open" or "build" or "issues" or "issue" or "report" or "close-issue" or "project" or "release" or "test" or "deploy")) { Console.Error.WriteLine($"unknown command '{command}'\n\n{Help}"); return 1; }
-if (command == "mcp") return await Mcp.RunAsync(projectDir);
+// `clm mcp` is the relay Claude Code talks to; it runs the server itself as `clm mcp --worker` (McpRelay.cs).
+if (command == "mcp") return rest.Remove("--worker") ? await Mcp.RunAsync(projectDir) : await McpRelay.RunAsync(projectDir);
 
 var project = TemplateProject.Find(projectDir);
 if (project == null)

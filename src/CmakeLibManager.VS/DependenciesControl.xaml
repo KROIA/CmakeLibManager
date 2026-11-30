@@ -70,6 +70,16 @@
                 ToolTip="Pick a template project folder by hand.&#x0a;Only needed when the folder open in Visual Studio is not found as a template project&#x0a;(one with '## Template version:' in its root CMakeLists.txt). While one is open, that one is shown." />
       </WrapPanel>
       <TextBlock Text="{Binding Header}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" />
+      <!-- A newer release of this extension on GitHub -->
+      <StackPanel Margin="0,4,0,0" Visibility="{Binding HasUpdate, Converter={StaticResource Visible}}">
+        <TextBlock Text="{Binding UpdateText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        <WrapPanel>
+          <Button Content="Install update" Command="{Binding InstallUpdateCommand}" IsEnabled="{Binding CanInstallUpdate}"
+                  ToolTip="Download the new version now. It installs when you close Visual Studio (every window);&#x0a;the next start uses it, and Claude Code's clm servers switch to the new clm by themselves." />
+          <Button Content="Release notes" Command="{Binding UpdatePageCommand}"
+                  ToolTip="Open the release on GitHub in the web browser." />
+        </WrapPanel>
+      </StackPanel>
     </StackPanel>
 
     <!-- Status / result of the last action -->

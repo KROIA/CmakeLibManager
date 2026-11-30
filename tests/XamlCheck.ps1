@@ -33,7 +33,8 @@ $deploy = [pscustomobject]@{ Name='QT_DEPLOY'; IsBool=$true; IsChoice=$false; Is
 $entry = [pscustomobject]@{ Name='NewLib'; Description='A library from the catalog'; ToolTip='Add' }
 $vm = [pscustomobject]@{ Header='MyLib 0.1.0'; Message='msg'; Idle=$true; Rows=@($row); ShowCatalog=$true; CatalogRows=@($entry)
   ShowConsumers=$true; ConsumerRows=@([pscustomobject]@{ Name='SomeApp'; State='2 behind  6a43437 2026-10-20'; ToolTip='E:\x'; CanUpdate=$true; UpdateToolTip='Update' })
-  ShowRelease=$true; Version='1.0.0'; ConsumersNote='No template project in E:\x uses MyLib.'; HasConsumersNote=$true; ShowSettings=$true; AllowIssuesOnOtherOwners=$false; ShowProject=$true; ProjectRows=@($cxx, $qt, $deploy) }
+  ShowRelease=$true; Version='1.0.0'; ConsumersNote='No template project in E:\x uses MyLib.'; HasConsumersNote=$true; ShowSettings=$true; AllowIssuesOnOtherOwners=$false; ShowProject=$true; ProjectRows=@($cxx, $qt, $deploy)
+  HasUpdate=$true; CanInstallUpdate=$true; UpdateText='CmakeLibManager 0.9.0 is available (installed: 0.8.0).' }
 
 $content = New-Object Windows.Controls.ContentControl -Property @{ ContentTemplate = $template; Content = $vm }
 $root = New-Object Windows.Controls.Border -Property @{ Child = $content; Background = [Windows.Media.Brushes]::Black }   # dark tool window
