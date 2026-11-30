@@ -319,11 +319,11 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
         {
             UpdateText = $"Downloading CmakeLibManager {update.Version}…";
             var vsix = await SelfUpdate.DownloadAsync(update, ct);
-            var installer = System.Diagnostics.Process.GetProcessesByName("devenv")
-                .Select(p => { try { return Path.Combine(Path.GetDirectoryName(p.MainModule!.FileName)!, "VSIXInstaller.exe"); } catch { return null; } finally { p.Dispose(); } })
-                .FirstOrDefault(File.Exists)
+            var ideDir = System.Diagnostics.Process.GetProcessesByName("devenv")
+                .Select(p => { try { return Path.GetDirectoryName(p.MainModule!.FileName); } catch { return null; } finally { p.Dispose(); } })
+                .FirstOrDefault(d => d != null && File.Exists(Path.Combine(d, "VSIXInstaller.exe")))
                 ?? throw new InvalidOperationException("VSIXInstaller.exe not found next to devenv.exe.");
-            var script = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(SelfUpdate.InstallWhenClosedCommand(installer, vsix)));
+            var script = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(SelfUpdate.InstallWhenClosedCommand(ideDir, vsix, update.Version)));
             using var startup = new System.Management.ManagementClass("Win32_ProcessStartup").CreateInstance();
             startup["ShowWindow"] = (ushort)0;   // hidden
             using var processes = new System.Management.ManagementClass("Win32_Process");

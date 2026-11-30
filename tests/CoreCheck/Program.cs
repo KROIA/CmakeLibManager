@@ -402,6 +402,10 @@ try
     var latestRelease = """{ "tag_name": "v0.9.0", "html_url": "https://x/r", "assets": [ { "name": "clm.exe", "browser_download_url": "https://x/clm.exe" }, { "name": "CmakeLibManager.VS.vsix", "browser_download_url": "https://x/a.vsix" } ] }""";
     Check(SelfUpdate.Parse(latestRelease, new Version(0, 8, 0, 0))?.VsixUrl == "https://x/a.vsix" && SelfUpdate.Parse(latestRelease, new Version(0, 9, 0, 0)) == null
         && SelfUpdate.Parse(latestRelease.Replace(".vsix", ".zip"), new Version(0, 8, 0)) == null, "self-update: a newer release with a VSIX, not the same version");
+    var ide = Directory.CreateDirectory(Path.Combine(tmp, "ide")).FullName;
+    File.WriteAllText(Path.Combine(ide, "devenv.isolation.ini"), "[x]\r\nAppName=VisualStudio\r\nInstallationID=1b22047f\r\n");
+    Check(SelfUpdate.InstallWhenClosedCommand(ide, @"C:\u\a.vsix", new Version(0, 9, 1)).Contains("/instanceIds:1b22047f "),
+        "self-update: VSIXInstaller targets the running VS instance (else it hands over to the VS Installer)");
 
     // Release: freeze, commit, tag, unfreeze, push to the upstream (a bare repo here, so no GitHub release).
     WriteFooDeclaration("main");
