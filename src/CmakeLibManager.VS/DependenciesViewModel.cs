@@ -329,7 +329,8 @@ internal sealed class DependenciesViewModel : NotifyPropertyChangedObject
             using var processes = new System.Management.ManagementClass("Win32_Process");
             var result = processes.InvokeMethod("Create", [$"powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand {script}", null, startup, null]);
             if (Convert.ToInt32(result) != 0) throw new InvalidOperationException($"could not start the installer (Win32_Process.Create returned {result}).");
-            UpdateText = $"CmakeLibManager {update.Version} is downloaded. Close Visual Studio (every window): it installs then, and the next start uses it.";
+            UpdateText = $"CmakeLibManager {update.Version} is downloaded. Close Visual Studio (every window) and accept the admin prompt: "
+                + "the Visual Studio Installer then installs it (it changes only this extension) and a message says when it is done.";
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
