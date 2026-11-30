@@ -44,9 +44,15 @@ public static class VisualStudio
         if (Running()) return "Visual Studio is already building. Try again when it is done.";
         if (!Call(() => (bool)dte.Commands.Item("Build.BuildAll").IsAvailable))
             return "Visual Studio can't build right now: Build All is disabled (CMake may still be generating, see its Output window). Try again shortly.";
+        var stale = UnitTests.StaleExes(p);
+        var log = Path.Combine(p.BuildDir ?? p.Root, ".ninja_log");   // ninja writes it whenever it runs a step
+        var triggered = DateTime.UtcNow;
+        bool Ran() => File.GetLastWriteTimeUtc(log) > triggered;
         Call(() => { dte.ExecuteCommand("Build.BuildAll", ""); return 0; });
 
-        // ponytail: polls every 0.5 s; a build that starts and ends between two polls (or starts after 15 s) counts as "no build seen".
+        // ponytail: polls every 0.5 s; a build that starts and ends between two polls counts as "no build seen", which the
+        // exe times and .ninja_log then catch. Out-of-date exes get 2 min for the build to start: VS may re-run CMake first.
+        var wait = TimeSpan.FromSeconds(stale.Count > 0 ? 120 : 15);
         var start = DateTime.UtcNow;
         var seen = false;
         while (true)
@@ -54,15 +60,25 @@ public static class VisualStudio
             await Task.Delay(500, ct);
             var running = Running();
             seen |= running;
-            if (!running && (seen || DateTime.UtcNow - start > TimeSpan.FromSeconds(15))) break;
+            if (!running && (seen || DateTime.UtcNow - start > wait || (stale.Count > 0 && UnitTests.StaleExes(p).Count == 0))) break;
         }
 
+        var where = $"Visual Studio ({Call(() => (string)dte.Solution.FullName)}, preset {p.ActivePreset ?? "?"})";
+        stale = UnitTests.StaleExes(p);
+        if (!seen && !Ran() && stale.Count > 0)
+            throw new InvalidOperationException($"Build All did not start a build in {where} within {wait.TotalSeconds:0} s: "
+                + $"{string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} still older than {(stale.Count == 1 ? "its" : "their")} sources. "
+                + "VS may be busy (CMake generation, a modal dialog): check it, or ask the user to press Ctrl+Shift+B.");
+
         var (errors, warnings, errorsHidden) = Call(() => ReadErrorList((object)dte));
-        var head = (seen ? "Build finished" : "Visual Studio showed no running build (it may have been up to date)")
-            + $": {errors.Count} error{(errors.Count == 1 ? "" : "s")}, {warnings} warning{(warnings == 1 ? "" : "s")} in the Error List."
+        var head = (seen ? "Build finished" : "Visual Studio showed no running build (the exes were up to date)")
+            + $" in {where}: {errors.Count} error{(errors.Count == 1 ? "" : "s")}, {warnings} warning{(warnings == 1 ? "" : "s")} in the Error List."
             + (errorsHidden ? " The Error List's Errors filter is off, so errors are not counted: turn it on in Visual Studio." : "");
         if (errors.Count > 0) return head + "\n" + string.Join("\n", errors);
         if (errorsHidden) return head;
+        if (stale.Count > 0)
+            head += $"\nWarning: {string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} still older than {(stale.Count == 1 ? "its" : "their")} sources after the build"
+                + " (a failed or partial build, or a source no target uses).";
         // Built: copy the Qt DLLs the template's POST_BUILD deploy missed, so every exe runs from the build folder.
         return head + "\n" + string.Join("\n", await QtDeploy.RunAsync(p, ct: ct));
     }

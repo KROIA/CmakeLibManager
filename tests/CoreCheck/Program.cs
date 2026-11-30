@@ -188,6 +188,18 @@ try
         """);
     Check(found.Count == 1 && found[0] == ("MyLibTest", Path.Combine(bd, "Debug", "MyLibTest.exe"), "unittests/MyLibTest"),
         "unit test exes are found in build.ninja (no examples, no phony aliases)");
+
+    // build_in_vs: exes older than their sources (core/ or their own folder) show that a build did not run.
+    var pbd = Path.Combine(proj, "build", "x64-Debug");
+    File.WriteAllText(Path.Combine(pbd, "build.ninja"), """
+        build ..\Debug\T.exe: CXX_EXECUTABLE_LINKER__T_Debug unittests\T\CMakeFiles\T.dir\main.cpp.obj
+        build ..\Debug\E.exe: CXX_EXECUTABLE_LINKER__E_Debug examples\E\CMakeFiles\E.dir\main.cpp.obj
+        """);
+    foreach (var d in new[] { "build/Debug", "unittests/T", "examples/E" }) Directory.CreateDirectory(Path.Combine(proj, d));
+    foreach (var f in new[] { "unittests/T/main.cpp", "examples/E/main.cpp", "build/Debug/T.exe", "build/Debug/E.exe" }) File.WriteAllText(Path.Combine(proj, f), "");
+    File.SetLastWriteTimeUtc(Path.Combine(proj, "build/Debug/T.exe"), DateTime.UtcNow.AddMinutes(-5));
+    Check(UnitTests.StaleExes(TemplateProject.Find(proj)!).SequenceEqual(["T.exe"]), "build_in_vs: an exe older than its sources is found (examples too)");
+    File.Delete(Path.Combine(pbd, "build.ninja"));
     var hour = TimeSpan.FromHours(1);
     Check(UnitTests.Judge(1, false, null, hour).Outcome == TestOutcome.Passed && UnitTests.Judge(0, false, null, hour).Outcome == TestOutcome.Failed
         && UnitTests.Judge(1, false, false, hour).Outcome == TestOutcome.Failed && UnitTests.Judge(0, false, true, hour).Outcome == TestOutcome.Passed
