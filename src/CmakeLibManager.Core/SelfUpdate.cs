@@ -63,13 +63,13 @@ public static class SelfUpdate
     /// <paramref name="ideDir"/> (devenv.exe's folder) and shows the result. VisualStudio.Extensibility extensions are
     /// per-machine (Common7\IDE\VSExtensions): only the VS Installer, elevated, installs them. VSIXInstaller just hands over
     /// to it and exits with 1, and its silent hand-off (--quiet, not elevated) installs nothing, so setup.exe is started
-    /// here directly: elevated (UAC prompt) and --passive, so its own progress window shows. Log: %TEMP%\dd_setup_*.log.
+    /// here directly: elevated (UAC prompt) and --passive, so its own progress window shows; unsigned (the VSIX is) needs --allowUnsignedExtensions there. Log: %TEMP%\dd_setup_*.log.
     /// </summary>
     public static string InstallWhenClosedCommand(string ideDir, string vsix, Version version)
     {
         static string Q(string s) => "'" + s.Replace("'", "''") + "'";
         var installPath = Path.GetFullPath(Path.Combine(ideDir, "..", ".."));
-        var args = $"modify --installPath \"{installPath}\" --vsix \"{vsix}\" --passive --norestart";
+        var args = $"modify --installPath \"{installPath}\" --vsix \"{vsix}\" --passive --norestart --allowUnsignedExtensions";
         // VS's ServiceHub processes end a moment after devenv; the installer would wait for them (at most 20 s here).
         return $$"""
             while (Get-Process devenv -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }

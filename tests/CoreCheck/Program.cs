@@ -403,7 +403,7 @@ try
     Check(SelfUpdate.Parse(latestRelease, new Version(0, 8, 0, 0))?.VsixUrl == "https://x/a.vsix" && SelfUpdate.Parse(latestRelease, new Version(0, 9, 0, 0)) == null
         && SelfUpdate.Parse(latestRelease.Replace(".vsix", ".zip"), new Version(0, 8, 0)) == null, "self-update: a newer release with a VSIX, not the same version");
     Check(SelfUpdate.InstallWhenClosedCommand(@"C:\VS\Common7\IDE", @"C:\u\a.vsix", new Version(0, 9, 1))
-            .Contains("""'modify --installPath "C:\VS" --vsix "C:\u\a.vsix" --passive --norestart' -Verb RunAs"""),
+            .Contains("""'modify --installPath "C:\VS" --vsix "C:\u\a.vsix" --passive --norestart --allowUnsignedExtensions' -Verb RunAs"""),
         "self-update: the VS Installer installs the VSIX into this VS, elevated (VSIXInstaller only hands over to it)");
 
     // Release: freeze, commit, tag, unfreeze, push to the upstream (a bare repo here, so no GitHub release).
