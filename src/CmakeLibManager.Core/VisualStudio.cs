@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -35,78 +36,119 @@ public static class VisualStudio
         return $"Opened {path}{(line > 0 ? $" at line {line}" : "")} in Visual Studio.";
     }
 
-    /// <summary>Build All (Ctrl+Shift+B) in the VS that has the project open; waits for it and returns the Error List's errors.</summary>
+    /// <summary>
+    /// Builds like Ctrl+Shift+B in the VS that has the project open (Build.BuildSolution: in Open Folder it builds the CMake
+    /// project; Build.BuildAll is a different command that VS sometimes ignores), waits for the build to end and returns the
+    /// Error List's errors. When something went wrong it adds the end of the Build output pane.
+    /// </summary>
     public static async Task<string> BuildAsync(TemplateProject p, CancellationToken ct = default)
     {
         var dte = Find(p);
-        // Build.Cancel is enabled exactly while VS builds; BuildState 2 = in progress (solution builds).
-        bool Running() => Call(() => (bool)dte.Commands.Item("Build.Cancel").IsAvailable || (int)dte.Solution.SolutionBuild.BuildState == 2);
-        if (Running()) return "Visual Studio is already building. Try again when it is done.";
-        if (!Call(() => (bool)dte.Commands.Item("Build.BuildAll").IsAvailable))
-            return "Visual Studio can't build right now: Build All is disabled (CMake may still be generating, see its Output window). Try again shortly.";
+        // Build.Cancel is enabled while VS builds and BuildState 2 = in progress, but neither reliably for CMake builds in
+        // Open Folder: ninja/cmake processes started by this build and new file times count too.
+        bool VsBuilding() => Call(() => (bool)dte.Commands.Item("Build.Cancel").IsAvailable || (int)dte.Solution.SolutionBuild.BuildState == 2);
+        if (VsBuilding()) return "Visual Studio is already building. Try again when it is done.";
+        if (!Call(() => (bool)dte.Commands.Item("Build.BuildSolution").IsAvailable))
+            return "Visual Studio can't build right now: Build is disabled (CMake may still be generating, see its Output window). Try again shortly.";
         var stale = UnitTests.StaleExes(p);
-        var log = Path.Combine(p.BuildDir ?? p.Root, ".ninja_log");   // ninja writes it whenever it runs a step
-        var triggered = DateTime.UtcNow;
-        bool Ran() => File.GetLastWriteTimeUtc(log) > triggered;
-        Call(() => { dte.ExecuteCommand("Build.BuildAll", ""); return 0; });
+        var outputs = UnitTests.ProjectExes(p).Select(t => t.Exe).Append(Path.Combine(p.BuildDir ?? p.Root, ".ninja_log")).ToList();
+        var triggered = DateTime.Now;
+        bool Building() => VsBuilding() || BuildProcessSince(triggered);
+        bool Wrote() => outputs.Any(f => File.GetLastWriteTime(f) > triggered);
+        Call(() => { dte.ExecuteCommand("Build.BuildSolution", ""); return 0; });
 
-        // ponytail: polls every 0.5 s; a build that starts and ends between two polls counts as "no build seen", which the
-        // exe times and .ninja_log then catch. Out-of-date exes get 2 min for the build to start: VS may re-run CMake first.
-        var wait = TimeSpan.FromSeconds(stale.Count > 0 ? 120 : 15);
-        var start = DateTime.UtcNow;
+        // Out-of-date exes give VS 2 min to start (it may re-run CMake first); once started, the build may take as long as it
+        // takes. ponytail: 0.5 s polls; a build that starts and ends between two polls is caught by the file times.
+        var startLimit = TimeSpan.FromSeconds(stale.Count > 0 ? 120 : 15);
         var seen = false;
         while (true)
         {
             await Task.Delay(500, ct);
-            var running = Running();
-            seen |= running;
-            if (!running && (seen || DateTime.UtcNow - start > wait || (stale.Count > 0 && UnitTests.StaleExes(p).Count == 0))) break;
+            var building = Building();
+            seen |= building || Wrote();
+            if (building) continue;
+            if (seen || DateTime.Now - triggered > startLimit || (stale.Count > 0 && UnitTests.StaleExes(p).Count == 0)) break;
         }
 
         var where = $"Visual Studio ({Call(() => (string)dte.Solution.FullName)}, preset {p.ActivePreset ?? "?"})";
         stale = UnitTests.StaleExes(p);
-        if (!seen && !Ran() && stale.Count > 0)
-            throw new InvalidOperationException($"Build All did not start a build in {where} within {wait.TotalSeconds:0} s: "
-                + $"{string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} still older than {(stale.Count == 1 ? "its" : "their")} sources. "
-                + "VS may be busy (CMake generation, a modal dialog): check it, or ask the user to press Ctrl+Shift+B.");
-
         var (errors, warnings, errorsHidden) = Call(() => ReadErrorList((object)dte));
+        string Details() => (errors.Count > 0 ? "\nErrors:\n" + string.Join("\n", errors) : "")
+            + (Call(() => BuildOutputTail((object)dte, 50)) is { Length: > 0 } tail ? "\nBuild output (end):\n" + tail : "");
+        string StaleText() => $"{string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} still older than {(stale.Count == 1 ? "its" : "their")} sources";
+        if (!seen && stale.Count > 0)
+            throw new InvalidOperationException($"Visual Studio did not start a build in {where} within {startLimit.TotalSeconds:0} s: {StaleText()}. "
+                + "VS may be busy (CMake generation, a modal dialog): check it, or ask the user to press Ctrl+Shift+B." + Details());
+
         var head = (seen ? "Build finished" : "Visual Studio showed no running build (the exes were up to date)")
             + $" in {where}: {errors.Count} error{(errors.Count == 1 ? "" : "s")}, {warnings} warning{(warnings == 1 ? "" : "s")} in the Error List."
             + (errorsHidden ? " The Error List's Errors filter is off, so errors are not counted: turn it on in Visual Studio." : "");
-        if (errors.Count > 0) return head + "\n" + string.Join("\n", errors);
+        if (errors.Count > 0 || stale.Count > 0)
+            return head + (stale.Count > 0 ? $"\n{StaleText()} after the build (a failed or partial build, or a source no target uses)." : "") + Details();
         if (errorsHidden) return head;
-        if (stale.Count > 0)
-            head += $"\nWarning: {string.Join(", ", stale)} {(stale.Count == 1 ? "is" : "are")} still older than {(stale.Count == 1 ? "its" : "their")} sources after the build"
-                + " (a failed or partial build, or a source no target uses).";
         // Built: copy the Qt DLLs the template's POST_BUILD deploy missed, so every exe runs from the build folder.
         return head + "\n" + string.Join("\n", await QtDeploy.RunAsync(p, ct: ct));
     }
 
+    /// <summary>A ninja or cmake process that started after <paramref name="since"/> still runs (VS's CMake build).</summary>
+    static bool BuildProcessSince(DateTime since) =>
+        Process.GetProcessesByName("ninja").Concat(Process.GetProcessesByName("cmake")).Any(pr =>
+        {
+            try { return pr.StartTime >= since.AddSeconds(-1); }
+            catch { return false; }   // ended meanwhile, or not ours to inspect
+            finally { pr.Dispose(); }
+        });
+
     /// <summary>
-    /// The Error List hangs off DTE2, which only early binding reaches (DTE's IDispatch knows only DTE members, and ErrorItems
-    /// has no type info dynamic can use): calls go through VS's own interop assembly next to devenv.exe. It lists what the
-    /// Error List's filters show.
+    /// Calls on DTE2 members, which only early binding reaches (DTE's IDispatch knows only DTE members, and ErrorItems or
+    /// OutputWindow have no type info dynamic can use): they go through VS's own interop assemblies next to devenv.exe.
+    /// Types are named with namespace, e.g. "EnvDTE80.DTE2" or "EnvDTE.OutputWindow".
     /// </summary>
+    static Func<object, string, string, object[], object> Interop(object dte)
+    {
+        var dir = Path.Combine(Path.GetDirectoryName((string)((dynamic)dte).FullName)!, "PublicAssemblies");
+        var assemblies = new[] { "envdte80.dll", "envdte.dll" }.Select(f => Assembly.LoadFrom(Path.Combine(dir, f))).ToArray();
+        return (o, type, method, args) => assemblies.Select(a => a.GetType(type)).First(t => t != null)!.GetMethod(method)!
+            .Invoke(o, BindingFlags.DoNotWrapExceptions, null, args, null)!;
+    }
+
+    /// <summary>The Error List's errors (at most 50) and warning count, as far as its filters show them.</summary>
     static (List<string> Errors, int Warnings, bool ErrorsHidden) ReadErrorList(object dte)
     {
-        var envDte80 = Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName((string)((dynamic)dte).FullName)!, "PublicAssemblies", "envdte80.dll"));
-        object Get(object o, string type, string method, params object[] args) =>
-            envDte80.GetType("EnvDTE80." + type)!.GetMethod(method)!.Invoke(o, BindingFlags.DoNotWrapExceptions, null, args, null)!;
-
-        var errorList = Get(Get(dte, "DTE2", "get_ToolWindows"), "ToolWindows", "get_ErrorList");
-        var items = Get(errorList, "ErrorList", "get_ErrorItems");
+        var get = Interop(dte);
+        var errorList = get(get(dte, "EnvDTE80.DTE2", "get_ToolWindows", []), "EnvDTE80.ToolWindows", "get_ErrorList", []);
+        var items = get(errorList, "EnvDTE80.ErrorList", "get_ErrorItems", []);
         var errors = new List<string>();
         var warnings = 0;
-        for (int i = 1, n = (int)Get(items, "ErrorItems", "get_Count"); i <= n; i++)
+        for (int i = 1, n = (int)get(items, "EnvDTE80.ErrorItems", "get_Count", []); i <= n; i++)
         {
-            var e = Get(items, "ErrorItems", "Item", i);
-            var level = Convert.ToInt32(Get(e, "ErrorItem", "get_ErrorLevel"));
+            var e = get(items, "EnvDTE80.ErrorItems", "Item", [i]);
+            var level = Convert.ToInt32(get(e, "EnvDTE80.ErrorItem", "get_ErrorLevel", []));
             if (level == ErrorLevelMedium) warnings++;
             else if (level == ErrorLevelHigh && errors.Count < 50)
-                errors.Add($"{Get(e, "ErrorItem", "get_FileName")}({Get(e, "ErrorItem", "get_Line")}): {Get(e, "ErrorItem", "get_Description")}");
+                errors.Add($"{get(e, "EnvDTE80.ErrorItem", "get_FileName", [])}({get(e, "EnvDTE80.ErrorItem", "get_Line", [])}): {get(e, "EnvDTE80.ErrorItem", "get_Description", [])}");
         }
-        return (errors, warnings, !(bool)Get(errorList, "ErrorList", "get_ShowErrors"));
+        return (errors, warnings, !(bool)get(errorList, "EnvDTE80.ErrorList", "get_ShowErrors", []));
+    }
+
+    const string BuildPane = "{1BD8A850-02D1-11D1-BEE7-00A0C913D1F8}";   // the Output window's "Build" pane, in every VS language
+
+    /// <summary>The last <paramref name="lines"/> lines of the Output window's Build pane; "" when it has none.</summary>
+    static string BuildOutputTail(object dte, int lines)
+    {
+        var get = Interop(dte);
+        var output = get(get(dte, "EnvDTE80.DTE2", "get_ToolWindows", []), "EnvDTE80.ToolWindows", "get_OutputWindow", []);
+        var panes = get(output, "EnvDTE.OutputWindow", "get_OutputWindowPanes", []);
+        for (int i = 1, n = (int)get(panes, "EnvDTE.OutputWindowPanes", "get_Count", []); i <= n; i++)
+        {
+            var pane = get(panes, "EnvDTE.OutputWindowPanes", "Item", [i]);
+            if (!string.Equals((string)get(pane, "EnvDTE.OutputWindowPane", "get_Guid", []), BuildPane, StringComparison.OrdinalIgnoreCase)) continue;
+            var doc = get(pane, "EnvDTE.OutputWindowPane", "get_TextDocument", []);
+            var start = get(get(doc, "EnvDTE.TextDocument", "get_StartPoint", []), "EnvDTE.TextPoint", "CreateEditPoint", []);
+            var text = (string)get(start, "EnvDTE.EditPoint", "GetText", [get(doc, "EnvDTE.TextDocument", "get_EndPoint", [])]);
+            return string.Join("\n", text.TrimEnd().Split('\n').TakeLast(lines).Select(l => l.TrimEnd('\r')));
+        }
+        return "";
     }
 
     static dynamic Find(TemplateProject p)

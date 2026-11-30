@@ -402,11 +402,12 @@ sealed class Mcp(string root)
 
     [McpServerTool(Name = "build_in_vs", Destructive = false)]
     [Description("""
-        Runs Build All (Ctrl+Shift+B) in the Visual Studio that has this project open, waits until it is done and returns
-        the errors of VS's Error List (file(line): message; at most 50) and the number of warnings. The user sees the build in VS.
-        The Error List may also show IntelliSense errors, depending on its filter. After a build without errors it copies
-        the Qt DLLs each exe needs next to it (see deploy_qt). It fails when VS did not start a build although exes of
-        examples/ or unittests/ are older than their sources.
+        Builds like Ctrl+Shift+B in the Visual Studio that has this project open, waits until the build has ended (however
+        long it takes) and returns the errors of VS's Error List (file(line): message; at most 50) and the number of warnings.
+        The user sees the build in VS. The Error List may also show IntelliSense errors, depending on its filter. On errors, or
+        when exes of examples/ or unittests/ stay older than their sources, it adds the end of VS's Build output (compiler and
+        ninja lines). After a build without errors it copies the Qt DLLs each exe needs next to it (see deploy_qt). It fails
+        when VS did not start a build although exes are out of date.
         """)]
     public async Task<object> BuildInVs(CancellationToken ct)
     {

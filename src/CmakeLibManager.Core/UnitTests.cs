@@ -74,16 +74,20 @@ public static class UnitTests
     // Same link lines, for every exe of the project's own examples/ and unittests/.
     static readonly Regex ProjectExeRx = new(@"^build (?<exe>(?:\$.|[^$:\s])+\.exe): \w*EXECUTABLE_LINKER\w* (?<dir>(?:examples|unittests)[\\/][^\\/\s]+)[\\/]", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
-    /// <summary>File names of the project's exes (examples/, unittests/) that are missing or older than core/ or their own folder.</summary>
-    public static List<string> StaleExes(TemplateProject p)
+    /// <summary>The project's own exes (examples/, unittests/) the active build links: full path, source folder.</summary>
+    public static List<(string Exe, string Dir)> ProjectExes(TemplateProject p)
     {
         var buildNinja = p.BuildDir == null ? "" : Path.Combine(p.BuildDir, "build.ninja");
         if (!File.Exists(buildNinja)) return [];
         return ProjectExeRx.Matches(File.ReadAllText(buildNinja))
-            .Select(m => (Exe: Path.GetFullPath(Path.Combine(p.BuildDir!, BuildImpact.Unescape(m.Groups["exe"].Value))), Dir: m.Groups["dir"].Value))
-            .Where(t => !File.Exists(t.Exe) || Stale(t.Exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, t.Dir)))
-            .Select(t => Path.GetFileName(t.Exe)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Select(m => (Path.GetFullPath(Path.Combine(p.BuildDir!, BuildImpact.Unescape(m.Groups["exe"].Value))), m.Groups["dir"].Value))
+            .DistinctBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>File names of the project's exes (examples/, unittests/) that are missing or older than core/ or their own folder.</summary>
+    public static List<string> StaleExes(TemplateProject p) =>
+        ProjectExes(p).Where(t => !File.Exists(t.Exe) || Stale(t.Exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, t.Dir)))
+            .Select(t => Path.GetFileName(t.Exe)).ToList();
 
     static readonly HashSet<string> SourceTypes = new(StringComparer.OrdinalIgnoreCase) { ".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".ui", ".qrc", ".txt", ".cmake" };
 
