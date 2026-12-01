@@ -4,6 +4,7 @@ One file per version in [changelogs/](changelogs/), in the format of
 [KROIA/ClaudeCodeTemplate's Default changelog template](https://github.com/KROIA/ClaudeCodeTemplate/blob/main/ChangelogTemplates/Default.md).
 The release workflow uses the version's file as the text of its GitHub release.
 
+- [0.9.6](changelogs/0.9.6.md) — 2026-12-01
 - [0.9.5](changelogs/0.9.5.md) — 2026-11-30
 - [0.9.4](changelogs/0.9.4.md) — 2026-11-30
 - [0.9.3](changelogs/0.9.3.md) — 2026-11-30
