@@ -33,6 +33,7 @@ const string Help = """
                                  GitHub release with notes. Without --yes only shows the plan and notes
       clm open <file> [line]     open a file in the Visual Studio that has this project open
       clm build                  Build All in that Visual Studio, wait, print the Error List's errors, then deploy Qt
+                                 (no VS open on the project: cmake --build with VS's toolchain)
       clm deploy                 copy the Qt DLLs each built exe needs next to it (windeployqt, missing files only)
       clm test [<name>] [--timeout <s>]
                                  run the unit test exes of the active build (one or all) and report

@@ -40,10 +40,12 @@ public static class VisualStudio
     /// Builds like Ctrl+Shift+B in the VS that has the project open (Build.BuildSolution: in Open Folder it builds the CMake
     /// project; Build.BuildAll is a different command that VS sometimes ignores), waits for the build to end and returns the
     /// Error List's errors. When something went wrong it adds the end of the Build output pane.
+    /// Without a VS that has the project open it builds with cmake --build instead (<see cref="CmakeBuild"/>).
     /// </summary>
     public static async Task<string> BuildAsync(TemplateProject p, CancellationToken ct = default)
     {
-        var dte = Find(p);
+        if (TryFind(p) is not { } found) return await CmakeBuild.BuildAsync(p, ct);
+        dynamic dte = found;
         // Build.Cancel is enabled while VS builds and BuildState 2 = in progress, but neither reliably for CMake builds in
         // Open Folder: ninja/cmake processes started by this build and new file times count too.
         bool VsBuilding() => Call(() => (bool)dte.Commands.Item("Build.Cancel").IsAvailable || (int)dte.Solution.SolutionBuild.BuildState == 2);
@@ -151,7 +153,10 @@ public static class VisualStudio
         return "";
     }
 
-    static dynamic Find(TemplateProject p)
+    static dynamic Find(TemplateProject p) =>
+        TryFind(p) ?? throw new InvalidOperationException($"No running Visual Studio has {p.Root} open (File > Open > Folder).");
+
+    static object? TryFind(TemplateProject p)
     {
         if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("Visual Studio automation needs Windows.");
         Marshal.ThrowExceptionForHR(GetRunningObjectTable(0, out var rot));
@@ -164,10 +169,10 @@ public static class VisualStudio
             if (!name.StartsWith("!VisualStudio.DTE.", StringComparison.Ordinal)) continue;   // one per running VS: !VisualStudio.DTE.17.0:<pid>
             rot.GetObject(m[0], out var o);
             dynamic dte = o;
-            try { if (Belongs(p.Root, Call(() => (string)dte.Solution.FullName))) return dte; }
+            try { if (Belongs(p.Root, Call(() => (string)dte.Solution.FullName))) return o; }
             catch (InvalidOperationException) { /* a VS that is starting or closing */ }
         }
-        throw new InvalidOperationException($"No running Visual Studio has {p.Root} open (File > Open > Folder).");
+        return null;
     }
 
     /// <summary>

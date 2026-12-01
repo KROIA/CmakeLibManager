@@ -36,7 +36,8 @@ sealed class Mcp(string root)
                 and the next normal build recompiles only what changed. Never suggest Visual Studio's
                 'Delete Cache and Reconfigure' to update dependencies: it downloads and rebuilds every dependency.
                 The user works in Visual Studio (Open Folder). To build, use build_in_vs: it builds in their Visual Studio,
-                which they see, and returns the errors. Don't run cmake or ninja yourself: a plain terminal lacks the
+                which they see, and returns the errors. Without a Visual Studio open on the project, build_in_vs builds with
+                cmake --build in VS's compiler environment. Don't run cmake or ninja yourself: a plain terminal lacks the
                 compiler environment Visual Studio sets up. To show the user a place in the code, use open_in_vs.
                 To run the unit tests, use run_unit_tests, not the test exes: they exit with 1 when they PASS (0 = failed),
                 and run_unit_tests says plainly what passed.
@@ -407,7 +408,9 @@ sealed class Mcp(string root)
         The user sees the build in VS. The Error List may also show IntelliSense errors, depending on its filter. On errors, or
         when exes of examples/ or unittests/ stay older than their sources, it adds the end of VS's Build output (compiler and
         ninja lines). After a build without errors it copies the Qt DLLs each exe needs next to it (see deploy_qt). It fails
-        when VS did not start a build although exes are out of date.
+        when VS did not start a build although exes are out of date. When no Visual Studio has the project open, it builds the
+        active preset's build folder with cmake --build (VS's cmake, ninja and MSVC environment) and returns the compiler's
+        error lines and the end of the output instead; that needs a build folder VS has configured once.
         """)]
     public async Task<object> BuildInVs(CancellationToken ct)
     {
