@@ -365,6 +365,10 @@ try
             "list_settings", "set_setting", "list_catalog", "add_dependency", "remove_dependency",
             "list_consumers", "freeze_dependencies", "unfreeze_dependencies", "set_version", "publish_release", "open_in_vs", "build_in_vs",
             "deploy_qt", "run_unit_tests", "list_project_settings", "set_project_setting", "list_issues", "get_issue", "create_issue", "close_issue"]), "MCP lists the tools");
+        var prompt = await client.GetPromptAsync("release_cycle", new Dictionary<string, object?> { ["version"] = "v2.1.0", ["issues"] = "3,7" });
+        var promptText = string.Concat(prompt.Messages.Select(m => (m.Content as TextContentBlock)?.Text));
+        Check(promptText.Contains("App") && promptText.Contains("version 2.1.0") && promptText.Contains("issues 3,7") && promptText.Contains("STOP"),
+            "MCP prompt release_cycle names project, version and issues");
         var testCall = await client.CallToolAsync("run_unit_tests", new Dictionary<string, object?>());
         Check(testCall.IsError == true && string.Concat(testCall.Content.OfType<TextContentBlock>().Select(b => b.Text)).Contains("no Ninja build"), "MCP run_unit_tests explains why it can't");
         var issueCall = await client.CallToolAsync("create_issue", new Dictionary<string, object?> { ["title"] = "t", ["body"] = "b", ["kind"] = "bug", ["dependency"] = "Foo" });

@@ -48,10 +48,13 @@ sealed class Mcp(string root)
                 this library, list_issues shows what was asked of it; close_issue with a comment when done.
                 """,
             ToolCollection = new(),
+            PromptCollection = new(),
         };
         var tools = new Mcp(project.Root);
         foreach (var method in typeof(Mcp).GetMethods().Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null))
             options.ToolCollection.Add(McpServerTool.Create(method, tools));
+        foreach (var method in typeof(Mcp).GetMethods().Where(m => m.GetCustomAttribute<McpServerPromptAttribute>() != null))
+            options.PromptCollection.Add(McpServerPrompt.Create(method, tools));
 
         await using var server = McpServer.Create(new StdioServerTransport(options.ServerInfo.Name), options);
         await server.RunAsync();
@@ -390,6 +393,49 @@ sealed class Mcp(string root)
         number = i.Number, title = i.Title, state = i.State, labels = i.Labels, author = i.Author,
         created = i.Created.ToString("yyyy-MM-dd"), comments = i.CommentCount, url = i.Url, body = i.Body,
     };
+
+    // Claude Code shows prompts as slash commands: /mcp__clm-<LIBRARY_NAME>__release_cycle [version] [issues]
+    [McpServerPrompt(Name = "release_cycle")]
+    [Description("Issues to release: read the GitHub issues, plan a milestone on the kanban board, implement, test, changelog, docs, release, close the issues.")]
+    public string ReleaseCycle(
+        [Description("Version to release, e.g. 1.4.0; empty = propose one")] string version = "",
+        [Description("Issue numbers to take, e.g. 12,15; empty = all open issues")] string issues = "")
+    {
+        var p = Project();
+        var v = version.Trim() is { Length: > 0 } x ? x.TrimStart('v') : "";
+        var which = issues.Trim() is { Length: > 0 } i ? $"issues {i}" : "all open issues";
+        return $"""
+            I'm asking you to run the release cycle for {p.LibraryName} (now {p.LibraryVersion}): {which} -> {(v != "" ? $"version {v}" : "a version you propose")}.
+            This message is my request for the milestone and the release; quote it as the user request where the board asks for one.
+            Tools: clm-{p.LibraryName} (issues, build, tests, release) and kanban (the task board). Commit after each task; push, tag and
+            publish only in step 8.
+
+            0. Board. Use the `kanban` MCP server. If this session has none: this project's .tracker/README.md, ~/.claude-kanban.json
+               or another project's .mcp.json (server "kanban") show where kanban.py is; set the board up as that repo's README says
+               (ask me for the id prefix if unclear) and tell me to restart Claude Code. If kanban.py is on no path you can find,
+               stop and tell me (https://github.com/KROIA/ClaudeKanbanBoard).
+            1. Read. list_issues, then get_issue for each issue in scope (body and comments). Also look at the board's Inbox and
+               unplanned items that belong to the same work.
+            2. Evaluate each issue: is the change constructive for this library (fits its purpose, no better existing way,
+               acceptable risk, breaking or not)? Verdict: take / reject (why) / later. Read the code it touches before judging.
+            3. Version. {(v != "" ? $"Use {v}." : $"Propose one from {p.LibraryVersion}: patch for fixes only, minor for features, major for breaking changes.")}
+            4. Plan. Create the milestone "v<version>" with that version on the board, one task per taken issue (title, the issue's
+               number and URL, what to change, how to test), ordered by dependency and risk.
+            5. STOP: show me a table (issue, verdict, reason, task id, version) and wait for my OK. After my OK, queue the tasks and
+               activate the milestone, quoting my answer. Change nothing in the code before that.
+            6. Implement the tasks in order. Per task: status working; change the code; add or extend a unit test for it;
+               build_in_vs until there are no errors; run_unit_tests until they pass; commit "<task id>: <what>" (closes nothing yet);
+               status done with the commit. Something new you notice goes to the Inbox, not into this change. A check only I can do
+               becomes a `manual` item. Stuck or a design question: log a QUESTION: on the task and ask me.
+            7. Changelog and docs. Write the changelog entry in the format this project already uses (changelogs/, CHANGELOG.md or
+               README; mention the issues as #N). Update README / documentation where behaviour or API changed. Commit.
+            8. Release. Follow the board's release_steps with version = the new version. Without release steps: set_version,
+               commit "Version <version>", publish_release dryRun=true, show me the plan and notes, and only after my OK dryRun=false.
+            9. Close. close_issue for every implemented issue with a comment naming the version and commit(s); rejected issues only
+               as I decided in step 5 (notPlanned=true, with the reason). Mark the release task done.
+            10. Report: released version, closed issues, items left on the board.
+            """;
+    }
 
     [McpServerTool(Name = "open_in_vs", Destructive = false, Idempotent = true)]
     [Description("Opens a file in the Visual Studio that has this project open (Open Folder), at a line when given. Use it to show the user code.")]

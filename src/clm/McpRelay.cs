@@ -82,6 +82,7 @@ static class McpRelay
                     old.StandardInput.Close();
                     if (!old.WaitForExit(5000)) try { old.Kill(); } catch (InvalidOperationException) { }
                     Send("""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}""");
+                    Send("""{"jsonrpc":"2.0","method":"notifications/prompts/list_changed"}""");
                 }
                 finally { gate.Release(); }
             }
