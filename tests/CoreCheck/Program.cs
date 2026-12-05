@@ -364,7 +364,7 @@ try
         Check(tools.SetEquals(["project_info", "list_dependencies", "dependency_changes", "update_dependency", "revert_dependency",
             "list_settings", "set_setting", "list_catalog", "add_dependency", "remove_dependency",
             "list_consumers", "freeze_dependencies", "unfreeze_dependencies", "set_version", "publish_release", "open_in_vs", "build_in_vs",
-            "deploy_qt", "run_unit_tests", "list_project_settings", "set_project_setting", "list_issues", "get_issue", "create_issue", "close_issue"]), "MCP lists the tools");
+            "deploy_qt", "run_unit_tests", "list_project_settings", "set_project_setting", "list_issues", "get_issue", "create_issue", "close_issue", "release_cycle"]), "MCP lists the tools");
         var prompt = await client.GetPromptAsync("release_cycle", new Dictionary<string, object?> { ["version"] = "v2.1.0", ["issues"] = "3,7" });
         var promptText = string.Concat(prompt.Messages.Select(m => (m.Content as TextContentBlock)?.Text));
         Check(promptText.Contains("App") && promptText.Contains("version 2.1.0") && promptText.Contains("issues 3,7") && promptText.Contains("STOP"),

@@ -71,13 +71,14 @@ clm init-mcp                    add the clm server to .mcp.json
 Tools: `project_info`, `list_dependencies`, `dependency_changes`, `update_dependency`, `revert_dependency`, `list_settings`,
 `set_setting`, `list_project_settings`, `set_project_setting`, `list_catalog`, `add_dependency`, `remove_dependency`,
 `list_consumers`, `freeze_dependencies`, `unfreeze_dependencies`, `set_version`, `publish_release`, `run_unit_tests`,
-`open_in_vs`, `build_in_vs`, `list_issues`, `get_issue`, `create_issue`, `close_issue`.
+`open_in_vs`, `build_in_vs`, `list_issues`, `get_issue`, `create_issue`, `close_issue`, `release_cycle`.
 
 Prompt `release_cycle`: in Claude Code type `/mcp__clm-<Project>__release_cycle [version] [issues]` (e.g. `1.4.0 12,15`).
 The agent reads the GitHub issues, judges them, plans a milestone with tasks on the
 [kanban board](https://github.com/KROIA/ClaudeKanbanBoard), waits for your OK, then implements, builds, tests, writes the
 changelog and docs, releases (the board's release steps, else `set_version` + `publish_release`, again after your OK) and
-closes the issues.
+closes the issues. Asking in words ("process the issues and release 1.4.0") works too: the server instructions send Claude
+to the `release_cycle` tool, which returns the same steps.
 
 `publish_release` is a dry run unless called with `dryRun=false`. The guard for issues in other owners' repos can only be
 changed in the VS tool window, not by Claude.

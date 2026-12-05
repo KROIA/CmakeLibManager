@@ -46,6 +46,9 @@ sealed class Mcp(string root)
                 When the user notes a bug or a wish for one of the libraries this project uses, create_issue files it in that
                 library's GitHub repo, so whoever works on that library later finds it with list_issues there. When working on
                 this library, list_issues shows what was asked of it; close_issue with a comment when done.
+                When the user asks for the release cycle / to work through the issues and release them (in any words, e.g.
+                "process the issues and release 1.4.0"), call release_cycle with the version and issues they named and follow
+                the steps it returns. The user's message is the request for the milestone and the release.
                 """,
             ToolCollection = new(),
             PromptCollection = new(),
@@ -395,7 +398,9 @@ sealed class Mcp(string root)
     };
 
     // Claude Code shows prompts as slash commands: /mcp__clm-<LIBRARY_NAME>__release_cycle [version] [issues]
+    // Also a tool, because Claude can't start a prompt itself; the server instructions send it here when the user asks in words.
     [McpServerPrompt(Name = "release_cycle")]
+    [McpServerTool(Name = "release_cycle", ReadOnly = true)]
     [Description("Issues to release: read the GitHub issues, plan a milestone on the kanban board, implement, test, changelog, docs, release, close the issues.")]
     public string ReleaseCycle(
         [Description("Version to release, e.g. 1.4.0; empty = propose one")] string version = "",
@@ -406,7 +411,8 @@ sealed class Mcp(string root)
         var which = issues.Trim() is { Length: > 0 } i ? $"issues {i}" : "all open issues";
         return $"""
             I'm asking you to run the release cycle for {p.LibraryName} (now {p.LibraryVersion}): {which} -> {(v != "" ? $"version {v}" : "a version you propose")}.
-            This message is my request for the milestone and the release; quote it as the user request where the board asks for one.
+            My request to run this cycle (this command or my message) is the request for the milestone and the release; quote it as
+            the user request where the board asks for one.
             Tools: clm-{p.LibraryName} (issues, build, tests, release) and kanban (the task board). Commit after each task; push, tag and
             publish only in step 8.
 
