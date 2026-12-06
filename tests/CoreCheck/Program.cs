@@ -403,6 +403,34 @@ try
             "MCP relay restarts the server when clm.exe is replaced and keeps the connection");
     }
 
+    // The same with an MCP 2026-07-28 client, as Claude Code is now: stateless (server/discover, _meta on every request) and a
+    // subscriptions/listen request that stays open all session. The relay used to wait for its answer and never swapped.
+    {
+        using var relay = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(clmCopy, "clm.exe"), "mcp")
+            { WorkingDirectory = proj, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+        const string meta = """ "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"check","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}""";
+        async Task<string?> ReadUntil(string text)
+        {
+            using var timeout = new CancellationTokenSource(30000);
+            try { while (await relay.StandardOutput.ReadLineAsync(timeout.Token) is { } line) if (line.Contains(text)) return line; }
+            catch (OperationCanceledException) { }
+            return null;
+        }
+        relay.StandardInput.WriteLine("""{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{""" + meta + "}}");
+        relay.StandardInput.WriteLine("""{"jsonrpc":"2.0","id":"L7","method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true},""" + meta + "}}");
+        relay.StandardInput.Flush();
+        var acked = await ReadUntil("subscriptions/acknowledged") != null;
+        File.SetLastWriteTimeUtc(Path.Combine(clmCopy, "clm.exe"), DateTime.UtcNow.AddMinutes(2));
+        var changedLine = await ReadUntil("tools/list_changed");
+        relay.StandardInput.WriteLine("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{""" + meta + "}}");
+        relay.StandardInput.Flush();
+        var listed = await ReadUntil("\"publish_release\"");
+        relay.StandardInput.Close();
+        if (!relay.WaitForExit(10000)) relay.Kill(true);
+        Check(acked && changedLine != null && changedLine.Contains("\"io.modelcontextprotocol/subscriptionId\":\"L7\"") && listed != null,
+            "MCP relay swaps with a 2026-07-28 client too: subscriptions/listen doesn't block it, list_changed goes to the subscription");
+    }
+
     var latestRelease = """{ "tag_name": "v0.9.0", "html_url": "https://x/r", "assets": [ { "name": "clm.exe", "browser_download_url": "https://x/clm.exe" }, { "name": "CmakeLibManager.VS.vsix", "browser_download_url": "https://x/a.vsix" } ] }""";
     Check(SelfUpdate.Parse(latestRelease, new Version(0, 8, 0, 0))?.VsixUrl == "https://x/a.vsix" && SelfUpdate.Parse(latestRelease, new Version(0, 9, 0, 0)) == null
         && SelfUpdate.Parse(latestRelease.Replace(".vsix", ".zip"), new Version(0, 8, 0)) == null, "self-update: a newer release with a VSIX, not the same version");

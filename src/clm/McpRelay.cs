@@ -7,6 +7,9 @@ using System.Text.Json.Nodes;
 /// restarts the worker when the exe it runs from is replaced (the VS extension installs the new clm.exe after an update).
 /// The swap waits until no request is open, replays the client's initialize handshake to the new worker and tells the
 /// client that the tools changed, so Claude Code keeps its connection. Only this relay stays old until Claude Code restarts it.
+/// MCP 2026-07-28 clients keep a subscriptions/listen request open for the whole session (never answered, the server only
+/// streams notifications tagged with its id): it doesn't count as open, the new worker gets it replayed, and the relay's own
+/// list_changed notifications carry its id.
 /// </summary>
 static class McpRelay
 {
@@ -18,7 +21,7 @@ static class McpRelay
         var running = Stamp(exe);
         var gate = new SemaphoreSlim(1, 1);   // writing to the worker, and swapping it
         var open = new HashSet<string>();      // ids of client requests not answered yet
-        string? initialize = null, initialized = null;
+        string? initialize = null, initialized = null, listen = null;
         var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         var outputLock = new object();
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
@@ -68,7 +71,7 @@ static class McpRelay
                 {
                     lock (open) if (open.Count > 0) continue;   // try again on the next poll
                     var next = Start();
-                    if (initialize != null && !await HandshakeAsync(next, initialize, initialized!))
+                    if ((initialize != null && !await HandshakeAsync(next, initialize, initialized!)) || (listen != null && !await ListenAsync(next, listen)))
                     {
                         try { next.Kill(); } catch (InvalidOperationException) { }
                         await Console.Error.WriteLineAsync("clm mcp: the new clm did not start; staying on the running one.");
@@ -81,8 +84,9 @@ static class McpRelay
                     Pump(next);
                     old.StandardInput.Close();
                     if (!old.WaitForExit(5000)) try { old.Kill(); } catch (InvalidOperationException) { }
-                    Send("""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}""");
-                    Send("""{"jsonrpc":"2.0","method":"notifications/prompts/list_changed"}""");
+                    var meta = listen == null ? "" : ""","params":{"_meta":{"io.modelcontextprotocol/subscriptionId":""" + Request(listen).Id + "}}";
+                    Send($$"""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"{{meta}}}""");
+                    Send($$"""{"jsonrpc":"2.0","method":"notifications/prompts/list_changed"{{meta}}}""");
                 }
                 finally { gate.Release(); }
             }
@@ -96,7 +100,13 @@ static class McpRelay
                 var (method, id) = Request(line);
                 if (method == "initialize") initialize = line;
                 if (method == "notifications/initialized") initialized = line;
-                if (method != null && id != null) lock (open) open.Add(id);
+                if (method == "subscriptions/listen") listen = line;   // answered never, only by notifications
+                else if (method != null && id != null) lock (open) open.Add(id);
+                if (method == "notifications/cancelled" && CancelledId(line) is { } cancelled)
+                {
+                    lock (open) open.Remove(cancelled);   // a cancelled request gets no answer
+                    if (listen != null && Request(listen).Id == cancelled) listen = null;
+                }
                 await gate.WaitAsync();
                 try { await worker.StandardInput.WriteAsync(line + "\n"); await worker.StandardInput.FlushAsync(); }
                 catch (IOException) { /* worker gone; its pump ends the relay */ }
@@ -131,6 +141,28 @@ static class McpRelay
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or System.Text.Json.JsonException) { }
         return false;
+    }
+
+    /// <summary>Sends the client's subscriptions/listen to a new worker and swallows its acknowledgement (the client has one).</summary>
+    static async Task<bool> ListenAsync(Process p, string listen)
+    {
+        try
+        {
+            await p.StandardInput.WriteAsync(listen + "\n");
+            await p.StandardInput.FlushAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (await p.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
+                if (Request(line).Method == "notifications/subscriptions/acknowledged") return true;
+        }
+        catch (Exception e) when (e is IOException or OperationCanceledException) { }
+        return false;
+    }
+
+    /// <summary>The requestId of a notifications/cancelled message, as JSON.</summary>
+    static string? CancelledId(string line)
+    {
+        try { return JsonNode.Parse(line)?["params"]?["requestId"]?.ToJsonString(); }
+        catch (System.Text.Json.JsonException) { return null; }
     }
 
     /// <summary>Method and id of a client message (id null for notifications and responses).</summary>
