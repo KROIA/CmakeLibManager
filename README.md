@@ -23,8 +23,9 @@ them to a newer template; CmakeLibManager does neither and works on the projects
 - **Settings:** dependency options (`option()`, `set(... CACHE ...)`) and project settings (C++ standard, Qt on/off, Qt modules,
   Qt deploy, examples, unit tests). A change goes into the `.cmake` / `CMakeLists.txt` file and into every build's
   `CMakeCache.txt`, so it takes effect at the next build.
-- **Releases:** set `LIBRARY_VERSION`, freeze dependencies to the commits you tested, and publish: commit, tag `v<version>`,
-  unfreeze, push, GitHub release with the commits since the last tag. It shows the plan first and asks before pushing.
+- **Releases:** set `LIBRARY_VERSION` and publish: commit, tag `v<version>`, push, GitHub release with the commits since the
+  last tag. It shows the plan first and asks before pushing. Dependencies stay on their branches (e.g. `main`); only on request
+  (`--freeze`, `freeze=true`, or Freeze before / Unfreeze after in VS) the tag pins them to the commits you tested.
 - **Used by:** the template projects next to this one that use it, and whether their copy is behind.
 - **Unit tests:** runs the test exes of the active build and reports PASSED / FAILED / CRASHED per exe.
   The template's test exes exit with **1 when they pass** and 0 when a test fails; the report says so in plain words.

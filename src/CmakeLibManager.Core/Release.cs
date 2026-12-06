@@ -67,12 +67,14 @@ public static class Release
     }
 
     /// <summary>
-    /// Publishes LIBRARY_VERSION as release v&lt;version&gt;: freeze the dependencies, commit "Release vX", annotated tag vX,
-    /// unfreeze and commit, push the branch and the tag together, then the GitHub release with notes (the given text,
-    /// the commits since the previous tag, the dependency versions). <paramref name="dryRun"/> only checks and returns the plan.
+    /// Publishes LIBRARY_VERSION as release v&lt;version&gt;: commit "Release vX", annotated tag vX, push the branch and the
+    /// tag together, then the GitHub release with notes (the given text, the commits since the previous tag, the dependency
+    /// versions). Dependencies keep following their branches unless <paramref name="freeze"/> (only when the user asks): then
+    /// the tag pins them to the commits their clones are on and a second commit unfreezes them.
+    /// <paramref name="dryRun"/> only checks and returns the plan.
     /// A run that stopped half way (tag made but not pushed, or pushed without a GitHub release) continues where it stopped.
     /// </summary>
-    public static async Task<(bool Ok, List<string> Lines)> PublishAsync(TemplateProject p, string? notes, bool dryRun)
+    public static async Task<(bool Ok, List<string> Lines)> PublishAsync(TemplateProject p, string? notes, bool dryRun, bool freeze = false)
     {
         var tag = "v" + p.LibraryVersion;
         var lines = new List<string> { $"Release {tag} of {p.LibraryName}{(dryRun ? " (dry run: nothing is changed)" : "")}" };
@@ -118,13 +120,16 @@ public static class Release
                 .Where(f => f.Code == "??" ? f.Path.StartsWith("dependencies/") : f.Path != "CMakeLists.txt" && !(f.Path.StartsWith("dependencies/") && f.Path.EndsWith(".cmake")))
                 .Select(f => f.Path).ToList();
             if (blocking.Count > 0) return Stop($"commit or stash these first (the release commit only takes CMakeLists.txt and changed dependencies/*.cmake): {string.Join(", ", blocking)}");
-            deps = p.GetDependencies();
-            await Task.WhenAll(deps.Select(d => d.RefreshAsync(fetch: true)));
-            var own = deps.Where(d => d.DeclaredBy == null && d.Declaration != null).ToList();
-            var problems = own.Select(d => d.Head == null ? $"{d.Name} is not downloaded (configure the project)"
-                : FollowsBranch(d) && FreezeProblem(d) is { } why ? $"{d.Name}: the clone {why}" : null).OfType<string>().ToList();
-            if (problems.Count > 0) return Stop("the dependencies can't be frozen: " + string.Join("; ", problems));
-            foreach (var d in own.Where(FollowsBranch)) frozen[d.Name] = $"{d.Head!.Short} ({d.UpstreamBranch})";
+            if (freeze)
+            {
+                deps = p.GetDependencies();
+                await Task.WhenAll(deps.Select(d => d.RefreshAsync(fetch: true)));
+                var own = deps.Where(d => d.DeclaredBy == null && d.Declaration != null).ToList();
+                var problems = own.Select(d => d.Head == null ? $"{d.Name} is not downloaded (configure the project)"
+                    : FollowsBranch(d) && FreezeProblem(d) is { } why ? $"{d.Name}: the clone {why}" : null).OfType<string>().ToList();
+                if (problems.Count > 0) return Stop("the dependencies can't be frozen: " + string.Join("; ", problems));
+                foreach (var d in own.Where(FollowsBranch)) frozen[d.Name] = $"{d.Head!.Short} ({d.UpstreamBranch})";
+            }
         }
 
         if (dryRun)
@@ -132,8 +137,9 @@ public static class Release
             var step = 0;
             if (!tagged && !pushed)
             {
-                lines.Add($"{++step}. " + (frozen.Count == 0 ? "freeze: no dependency follows a branch" : "freeze " + string.Join(", ", frozen.Select(f => $"{f.Key} -> {f.Value}"))));
-                lines.Add($"{++step}. commit \"Release {tag}\" (the version and the frozen dependency files, if changed) and tag it {tag}");
+                if (freeze) lines.Add($"{++step}. " + (frozen.Count == 0 ? "freeze: no dependency follows a branch" : "freeze " + string.Join(", ", frozen.Select(f => $"{f.Key} -> {f.Value}"))));
+                lines.Add($"{++step}. commit \"Release {tag}\" (the version{(freeze ? " and the frozen dependency files" : "")}, if changed) and tag it {tag}");
+                if (!freeze) lines.Add($"   dependencies stay on their branches (GIT_TAG unchanged); freeze only on request");
                 if (frozen.Count > 0) lines.Add($"{++step}. unfreeze and commit \"Unfreeze dependencies after {tag}\"");
             }
             if (!pushed) lines.Add($"{++step}. push {branch} and {tag} to {remote} together");
@@ -148,7 +154,7 @@ public static class Release
         {
             if (!tagged && !pushed)
             {
-                var froze = Freeze(deps);
+                var froze = freeze ? Freeze(deps) : [];
                 if (froze.Any(l => l.Contains("left unchanged")))
                 {
                     Unfreeze(TemplateProject.Find(p.Root) ?? p);
@@ -159,7 +165,7 @@ public static class Release
                 if (changed) await Must("commit", "-q", "-m", $"Release {tag}");
                 await Must("tag", "-a", tag, "-m", $"{p.LibraryName} {tag}");
                 lines.Add((froze.Count > 0 ? $"Froze {string.Join(", ", froze)}. " : "") + (changed ? $"Committed \"Release {tag}\", tagged {tag}." : $"Tagged {tag}."));
-                if (Unfreeze(TemplateProject.Find(p.Root) ?? p).Count > 0)
+                if (freeze && Unfreeze(TemplateProject.Find(p.Root) ?? p).Count > 0)
                 {
                     await Must("commit", "-q", "-m", $"Unfreeze dependencies after {tag}", "--", "dependencies");
                     lines.Add($"Unfroze the dependencies and committed \"Unfreeze dependencies after {tag}\".");

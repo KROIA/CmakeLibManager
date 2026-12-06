@@ -259,19 +259,21 @@ sealed class Mcp(string root)
     [McpServerTool(Name = "publish_release", Destructive = true, OpenWorld = true)]
     [Description("""
         Only when the user asks for a release; normal work ends with a plain git commit that the user pushes.
-        Publishes LIBRARY_VERSION (see set_version) as release v<version>: freezes the dependencies, commits "Release vX", tags vX,
-        unfreezes and commits, pushes the branch and the tag together, and creates the GitHub release with notes (your text, the
-        commits since the previous tag, the dependency versions). Always call it with dryRun=true first and show the user the plan
+        Publishes LIBRARY_VERSION (see set_version) as release v<version>: commits "Release vX", tags vX, pushes the branch and the
+        tag together, and creates the GitHub release with notes (your text, the commits since the previous tag, the dependency
+        versions). Dependencies keep following their branches (e.g. main). freeze=true pins them to their current commits in the
+        tag and unfreezes after it: use it only when the user explicitly asks to freeze or pin the dependencies. Always call it with dryRun=true first and show the user the plan
         and the notes; call dryRun=false only after the user agreed: a push and a public release can't be taken back.
         It stops before changing anything when other files have uncommitted changes, the branch is behind, or vX exists.
         A run that stopped half way (e.g. push rejected) continues where it stopped when called again.
         """)]
     public async Task<object> PublishRelease(
         [Description("A few lines on what is new, put above the generated notes; empty = generated notes only")] string notes = "",
-        [Description("true = only check and return the plan and the notes, change nothing")] bool dryRun = true)
+        [Description("true = only check and return the plan and the notes, change nothing")] bool dryRun = true,
+        [Description("true = pin the dependencies to their current commits in the tag; only when the user explicitly asks")] bool freeze = false)
     {
         var p = Project();
-        var (ok, lines) = await Release.PublishAsync(p, notes, dryRun);
+        var (ok, lines) = await Release.PublishAsync(p, notes, dryRun, freeze);
         return new { project = p.LibraryName, ok, dryRun, report = string.Join("\n", lines) };
     }
 

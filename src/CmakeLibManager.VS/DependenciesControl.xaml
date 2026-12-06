@@ -63,7 +63,7 @@
         <Button Content="Project…" Command="{Binding ShowProjectCommand}" IsEnabled="{Binding Idle}"
                 ToolTip="Project settings in the root CMakeLists.txt: C++ standard, Qt, Qt modules, examples, unit tests." />
         <Button Content="Release…" Command="{Binding ShowReleaseCommand}" IsEnabled="{Binding Idle}"
-                ToolTip="Set the library version, freeze the dependencies and publish a release." />
+                ToolTip="Set the library version and publish a release." />
         <Button Content="Settings…" Command="{Binding ShowSettingsCommand}"
                 ToolTip="Settings for every project on this computer." />
         <Button Content="Choose folder…" Command="{Binding ChooseFolderCommand}" IsEnabled="{Binding Idle}"
@@ -163,7 +163,7 @@
           <Button Content="Unfreeze" Command="{Binding UnfreezeCommand}"
                   ToolTip="After the release: every frozen GIT_TAG goes back to its branch." />
           <Button Content="Publish release…" Command="{Binding PublishCommand}"
-                  ToolTip="Publish this version as v&lt;version&gt;: freeze, commit 'Release v&lt;version&gt;', tag, unfreeze, push branch and tag,&#x0a;and create the GitHub release with the commits since the last tag. Shows the plan and asks first.&#x0a;Set a new version first; other uncommitted changes must be committed." />
+                  ToolTip="Publish this version as v&lt;version&gt;: commit 'Release v&lt;version&gt;', tag, push branch and tag,&#x0a;and create the GitHub release with the commits since the last tag. Shows the plan and asks first.&#x0a;Set a new version first; other uncommitted changes must be committed.&#x0a;Dependencies stay on their branches; to pin them in the tag, Freeze first and Unfreeze after." />
         </WrapPanel>
         <!-- Line between this panel and the dependency list -->
         <Rectangle Height="1" Margin="0,6,0,0" Opacity="0.35" Fill="{DynamicResource {x:Static styles:VsBrushes.WindowTextKey}}" />

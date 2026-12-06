@@ -428,11 +428,11 @@ try
     File.WriteAllText(stray, "## not committed");
     var (okStray, strayLines) = await Release.PublishAsync(TemplateProject.Find(proj)!, null, dryRun: true);
     File.Delete(stray);
-    var (okPlan, plan) = await Release.PublishAsync(TemplateProject.Find(proj)!, "Big release.", dryRun: true);
+    var (okPlan, plan) = await Release.PublishAsync(TemplateProject.Find(proj)!, "Big release.", dryRun: true, freeze: true);
     Check(!okStray && strayLines[^1].Contains("dependencies/New.cmake") && okPlan && string.Join("\n", plan).Contains("freeze Foo -> ")
         && string.Join("\n", plan).Contains("not on GitHub") && (await Git.RunAsync(proj, "tag")).Out == "" && File.ReadAllText(fooFile).Contains("set(GIT_TAG main)"),
         "release dry run: refuses an uncommitted dependency file, plans the steps, changes nothing");
-    var (okRelease, _) = await Release.PublishAsync(TemplateProject.Find(proj)!, "Big release.", dryRun: false);
+    var (okRelease, _) = await Release.PublishAsync(TemplateProject.Find(proj)!, "Big release.", dryRun: false, freeze: true);
     Check(okRelease && (await Git.RunAsync(proj, "log", "--format=%s")).Out == "Unfreeze dependencies after v3.0.0\nRelease v3.0.0\ninitial"
         && (await Git.RunAsync(proj, "show", "v3.0.0:dependencies/Foo.cmake")).Out.Contains("# clm-frozen: main")
         && (await Git.RunAsync(proj, "show", "v3.0.0:CMakeLists.txt")).Out.Contains("set(LIBRARY_VERSION \"3.0.0\")")
@@ -442,6 +442,14 @@ try
         "release: frozen and versioned at the tag, unfrozen after it, branch and tag pushed");
     var (okAgain, again) = await Release.PublishAsync(TemplateProject.Find(proj)!, null, dryRun: true);
     Check(!okAgain && again[^1].Contains("already pushed"), "the same version can't be released twice");
+    Release.SetVersion(TemplateProject.Find(proj)!, "3.0.1");
+    var (okPlain, plainPlan) = await Release.PublishAsync(TemplateProject.Find(proj)!, null, dryRun: true);
+    var (okPlainRelease, _) = await Release.PublishAsync(TemplateProject.Find(proj)!, null, dryRun: false);
+    Check(okPlain && !string.Join("\n", plainPlan).Contains("freeze Foo") && okPlainRelease
+        && (await Git.RunAsync(proj, "log", "-1", "--format=%s")).Out == "Release v3.0.1"
+        && (await Git.RunAsync(proj, "show", "v3.0.1:dependencies/Foo.cmake")).Out.Contains("set(GIT_TAG main)")
+        && (await Git.RunAsync(proj, "status", "--porcelain")).Out == "",
+        "release without freeze: dependencies stay on their branch in the tag, no unfreeze commit");
 
     Console.WriteLine("\nall checks passed");
 }

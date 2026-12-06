@@ -28,9 +28,10 @@ const string Help = """
       clm unfreeze               GIT_TAGs back to their branches
       clm version [x.y.z | major | minor | patch]
                                  show or set LIBRARY_VERSION in CMakeLists.txt
-      clm release [--notes <text>] [--yes]
-                                 publish LIBRARY_VERSION as v<version>: freeze, commit, tag, unfreeze, push,
-                                 GitHub release with notes. Without --yes only shows the plan and notes
+      clm release [--notes <text>] [--freeze] [--yes]
+                                 publish LIBRARY_VERSION as v<version>: commit, tag, push, GitHub release with
+                                 notes. Dependencies stay on their branches; --freeze pins them in the tag.
+                                 Without --yes only shows the plan and notes
       clm open <file> [line]     open a file in the Visual Studio that has this project open
       clm build                  Build All in that Visual Studio, wait, print the Error List's errors, then deploy Qt
                                  (no VS open on the project: cmake --build with VS's toolchain)
@@ -67,6 +68,7 @@ var comment = TakeValue(rest, "--comment");
 var notes = TakeValue(rest, "--notes");
 var timeout = TakeValue(rest, "--timeout");
 var yes = rest.Remove("--yes");
+var freezeRelease = rest.Remove("--freeze");
 var notPlanned = rest.Remove("--not-planned");
 var fetch = !rest.Remove("--no-fetch");
 var verbose = rest.Remove("-v") | rest.Remove("--verbose");
@@ -171,7 +173,7 @@ if (command == "version")
 }
 if (command == "release")
 {
-    var (released, lines) = await Release.PublishAsync(project, notes, dryRun: !yes);
+    var (released, lines) = await Release.PublishAsync(project, notes, dryRun: !yes, freezeRelease);
     Console.WriteLine(string.Join("\n", lines));
     return released ? 0 : 1;
 }
