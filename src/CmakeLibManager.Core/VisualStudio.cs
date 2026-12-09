@@ -52,7 +52,7 @@ public static class VisualStudio
         if (VsBuilding()) return "Visual Studio is already building. Try again when it is done.";
         if (!Call(() => (bool)dte.Commands.Item("Build.BuildSolution").IsAvailable))
             return "Visual Studio can't build right now: Build is disabled (CMake may still be generating, see its Output window). Try again shortly.";
-        var stale = UnitTests.StaleExes(p);
+        var stale = await UnitTests.StaleExesAsync(p);
         var outputs = UnitTests.ProjectExes(p).Select(t => t.Exe).Append(Path.Combine(p.BuildDir ?? p.Root, ".ninja_log")).ToList();
         var triggered = DateTime.Now;
         bool Building() => VsBuilding() || BuildProcessSince(triggered);
@@ -69,11 +69,11 @@ public static class VisualStudio
             var building = Building();
             seen |= building || Wrote();
             if (building) continue;
-            if (seen || DateTime.Now - triggered > startLimit || (stale.Count > 0 && UnitTests.StaleExes(p).Count == 0)) break;
+            if (seen || DateTime.Now - triggered > startLimit || (stale.Count > 0 && (await UnitTests.StaleExesAsync(p)).Count == 0)) break;
         }
 
         var where = $"Visual Studio ({Call(() => (string)dte.Solution.FullName)}, preset {p.ActivePreset ?? "?"})";
-        stale = UnitTests.StaleExes(p);
+        stale = await UnitTests.StaleExesAsync(p);
         var (errors, warnings, errorsHidden) = Call(() => ReadErrorList((object)dte));
         string Details() => (errors.Count > 0 ? "\nErrors:\n" + string.Join("\n", errors) : "")
             + (Call(() => BuildOutputTail((object)dte, 50)) is { Length: > 0 } tail ? "\nBuild output (end):\n" + tail : "");

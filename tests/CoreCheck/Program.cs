@@ -189,16 +189,55 @@ try
     Check(found.Count == 1 && found[0] == ("MyLibTest", Path.Combine(bd, "Debug", "MyLibTest.exe"), "unittests/MyLibTest"),
         "unit test exes are found in build.ninja (no examples, no phony aliases)");
 
-    // build_in_vs: exes older than their sources (core/ or their own folder) show that a build did not run.
+    // build_in_vs: exes older than a source or header they are built from show that a build did not run. Only their own
+    // inputs count: App and Tool share examples/App/, and Tool links neither App's files nor the library (issue #1).
     var pbd = Path.Combine(proj, "build", "x64-Debug");
-    File.WriteAllText(Path.Combine(pbd, "build.ninja"), """
-        build ..\Debug\T.exe: CXX_EXECUTABLE_LINKER__T_Debug unittests\T\CMakeFiles\T.dir\main.cpp.obj
-        build ..\Debug\E.exe: CXX_EXECUTABLE_LINKER__E_Debug examples\E\CMakeFiles\E.dir\main.cpp.obj
-        """);
-    foreach (var d in new[] { "build/Debug", "unittests/T", "examples/E" }) Directory.CreateDirectory(Path.Combine(proj, d));
-    foreach (var f in new[] { "unittests/T/main.cpp", "examples/E/main.cpp", "build/Debug/T.exe", "build/Debug/E.exe" }) File.WriteAllText(Path.Combine(proj, f), "");
-    File.SetLastWriteTimeUtc(Path.Combine(proj, "build/Debug/T.exe"), DateTime.UtcNow.AddMinutes(-5));
-    Check(UnitTests.StaleExes(TemplateProject.Find(proj)!).SequenceEqual(["T.exe"]), "build_in_vs: an exe older than its sources is found (examples too)");
+    var staleNinja = $"""
+        build ..\Debug\Lib.lib: CXX_STATIC_LIBRARY_LINKER__Lib_Debug core\CMakeFiles\Lib.dir\src\lib.cpp.obj
+        build core\CMakeFiles\Lib.dir\src\lib.cpp.obj: CXX_COMPILER__Lib_unscanned_Debug {Esc(proj)}\core\src\lib.cpp || order
+        build ..\Debug\App.exe: CXX_EXECUTABLE_LINKER__App_Debug examples\App\CMakeFiles\App.dir\main.cpp.obj | ..\Debug\Lib.lib || order
+        build examples\App\CMakeFiles\App.dir\main.cpp.obj: CXX_COMPILER__App_unscanned_Debug {Esc(proj)}\examples\App\main.cpp || ${"${cmake_ninja_workdir}"}order
+        build examples\App\CMakeFiles\App.dir\App_autogen\mocs_compilation.cpp.obj: CXX_COMPILER__App_unscanned_Debug {Esc(pbd)}\examples\App\App_autogen\mocs_compilation.cpp
+        build ..\Debug\Tool.exe: CXX_EXECUTABLE_LINKER__Tool_Debug examples\App\CMakeFiles\Tool.dir\tool.cpp.obj
+        build examples\App\CMakeFiles\Tool.dir\tool.cpp.obj: CXX_COMPILER__Tool_unscanned_Debug {Esc(proj)}\examples\App\tool.cpp
+        build ..\Debug\T.exe: CXX_EXECUTABLE_LINKER__T_Debug unittests\T\CMakeFiles\T.dir\main.cpp.obj | ..\Debug\Lib.lib
+        build unittests\T\CMakeFiles\T.dir\main.cpp.obj: CXX_COMPILER__T_unscanned_Debug {Esc(proj)}\unittests\T\main.cpp
+        build T.exe: phony ..\Debug\T.exe
+        """;
+    var staleDeps = """
+        examples/App/CMakeFiles/App.dir/main.cpp.obj: #deps 1, deps mtime 1 (VALID)
+            ../../examples/App/app.h
+
+        unittests/T/CMakeFiles/T.dir/main.cpp.obj: #deps 1, deps mtime 1 (VALID)
+            ../../core/inc/lib.h
+        """;
+    File.WriteAllText(Path.Combine(pbd, "build.ninja"), staleNinja);
+    var staleFiles = new[] { "core/src/lib.cpp", "core/inc/lib.h", "examples/App/main.cpp", "examples/App/app.h", "examples/App/tool.cpp",
+        "unittests/T/main.cpp", "build/x64-Debug/examples/App/App_autogen/mocs_compilation.cpp" };
+    var staleExes = new[] { "build/Debug/App.exe", "build/Debug/Tool.exe", "build/Debug/T.exe" };
+    var now = DateTime.UtcNow;
+    foreach (var f in staleFiles.Concat(staleExes))
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(proj, f))!);
+        File.WriteAllText(Path.Combine(proj, f), "");
+        File.SetLastWriteTimeUtc(Path.Combine(proj, f), now.AddHours(staleExes.Contains(f) ? -1 : -2));
+    }
+    var staleProj = TemplateProject.Find(proj)!;
+    var staleBuild = BuildImpact.Parse(pbd, staleNinja, staleDeps);
+    string StaleAfterEdit(string? file)
+    {
+        if (file != null) File.SetLastWriteTimeUtc(Path.Combine(proj, file), now);
+        var result = string.Join(" ", UnitTests.StaleExes(staleProj, staleBuild).Order());
+        if (file != null) File.SetLastWriteTimeUtc(Path.Combine(proj, file), now.AddHours(-2));
+        return result;
+    }
+    Check(StaleAfterEdit(null) == "" && StaleAfterEdit("examples/App/main.cpp") == "App.exe" && StaleAfterEdit("examples/App/tool.cpp") == "Tool.exe",
+        "build_in_vs: an exe older than its own source is found, another exe of the same folder is not (issue #1)");
+    Check(StaleAfterEdit("examples/App/app.h") == "App.exe" && StaleAfterEdit("core/inc/lib.h") == "T.exe"
+        && StaleAfterEdit("core/src/lib.cpp") == "App.exe T.exe" && StaleAfterEdit("build/x64-Debug/examples/App/App_autogen/mocs_compilation.cpp") == "",
+        "build_in_vs: headers (ninja -t deps) and linked libraries count; files the build generates do not");
+    File.Delete(Path.Combine(proj, "build/Debug/Tool.exe"));
+    Check(StaleAfterEdit(null) == "Tool.exe", "build_in_vs: a missing exe counts as out of date");
     File.Delete(Path.Combine(pbd, "build.ninja"));
     var hour = TimeSpan.FromHours(1);
     Check(UnitTests.Judge(1, false, null, hour).Outcome == TestOutcome.Passed && UnitTests.Judge(0, false, null, hour).Outcome == TestOutcome.Failed

@@ -84,21 +84,13 @@ public static class UnitTests
             .DistinctBy(t => t.Item1, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>File names of the project's exes (examples/, unittests/) that are missing or older than core/ or their own folder.</summary>
-    public static List<string> StaleExes(TemplateProject p) =>
-        ProjectExes(p).Where(t => !File.Exists(t.Exe) || Stale(t.Exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, t.Dir)))
+    /// <summary>File names of the project's exes (examples/, unittests/) that are missing or older than a source or header they are built from.</summary>
+    public static async Task<List<string>> StaleExesAsync(TemplateProject p) => StaleExes(p, await BuildImpact.LoadAsync(p));
+
+    /// <summary>The same with Ninja's records already loaded (null: only missing exes count).</summary>
+    public static List<string> StaleExes(TemplateProject p, BuildImpact? build) =>
+        ProjectExes(p).Where(t => !File.Exists(t.Exe) || build?.Stale(t.Exe) == true)
             .Select(t => Path.GetFileName(t.Exe)).ToList();
-
-    static readonly HashSet<string> SourceTypes = new(StringComparer.OrdinalIgnoreCase) { ".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".ui", ".qrc", ".txt", ".cmake" };
-
-    // ponytail: file times of the library (core/) and the test's folder. Not `ninja -n`: the template's CONFIGURE_DEPENDS globs
-    // make every dry run "re-run CMake" first. Misses moved dependency clones; status shows those.
-    static bool Stale(string exe, params string[] dirs)
-    {
-        var built = File.GetLastWriteTimeUtc(exe);
-        return dirs.Where(Directory.Exists).SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
-            .Any(f => SourceTypes.Contains(Path.GetExtension(f)) && File.GetLastWriteTimeUtc(f) > built);
-    }
 
     [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
 
@@ -118,11 +110,12 @@ public static class UnitTests
         // ponytail: debug CRT assertion dialogs still appear; the timeout ends those runs.
         SetErrorMode(0x8003);   // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX
         var qt = QtDeploy.QtPrefix(Path.Combine(p.BuildDir!, "CMakeCache.txt"));
+        var build = await BuildImpact.LoadAsync(p);
         var runs = new List<TestRun>();
-        foreach (var (n, exe, folder) in chosen)
+        foreach (var (n, exe, _) in chosen)
         {
             var deploy = await QtDeploy.RunAsync(p, [exe], ct);   // copies Qt DLLs the template's deploy missed
-            var run = await RunOneAsync(n, exe, timeout, File.Exists(exe) && Stale(exe, Path.Combine(p.Root, "core"), Path.Combine(p.Root, folder)), ct, qt);
+            var run = await RunOneAsync(n, exe, timeout, File.Exists(exe) && build?.Stale(exe) == true, ct, qt);
             runs.Add(run with { Notes = [.. run.Notes, .. deploy.Where(l => l.Contains("failed"))] });
         }
         return runs;

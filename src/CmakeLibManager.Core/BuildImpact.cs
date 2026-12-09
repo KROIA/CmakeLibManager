@@ -10,6 +10,9 @@ namespace CmakeLibManager.Core;
 public sealed class BuildImpact
 {
     readonly Dictionary<string, HashSet<string>> objectsByFile = new(StringComparer.OrdinalIgnoreCase);
+    // Every build edge, output <- its explicit and implicit inputs (not order-only), plus object <- headers.
+    readonly Dictionary<string, HashSet<string>> inputsByOutput = new(StringComparer.OrdinalIgnoreCase);
+    string buildDir = "";
 
     /// <summary>Null when the active build is not a Ninja build or was never built.</summary>
     public static async Task<BuildImpact?> LoadAsync(TemplateProject p)
@@ -25,12 +28,26 @@ public sealed class BuildImpact
 
     public static BuildImpact Parse(string buildDir, string buildNinja, string ninjaDeps)
     {
-        var impact = new BuildImpact();
+        var impact = new BuildImpact { buildDir = Path.GetFullPath(buildDir) };
         string Full(string path) => Path.GetFullPath(Path.Combine(buildDir, path.Trim()));
+        void Input(string output, string input)
+        {
+            if (!impact.inputsByOutput.TryGetValue(output, out var set)) impact.inputsByOutput[output] = set = new(StringComparer.OrdinalIgnoreCase);
+            set.Add(input);
+        }
         void Add(string file, string obj)
         {
             if (!impact.objectsByFile.TryGetValue(file, out var set)) impact.objectsByFile[file] = set = new(StringComparer.OrdinalIgnoreCase);
             set.Add(obj);
+            Input(obj, file);
+        }
+
+        // build <outputs> [| implicit outputs]: <rule> <inputs> [| implicit inputs] [|| order-only inputs]
+        foreach (Match m in Regex.Matches(buildNinja.Replace("${cmake_ninja_workdir}", ""), @"^build (?<outs>(?:\$.|[^$:\r\n])+): \S+(?<ins>[^\r\n]*)", RegexOptions.Multiline))
+        {
+            var ins = Tokens(m.Groups["ins"].Value).TakeWhile(t => t != "||").Where(t => t != "|").Select(t => Full(Unescape(t))).ToList();
+            foreach (var o in Tokens(m.Groups["outs"].Value).Where(t => t != "|"))
+                foreach (var i in ins) Input(Full(Unescape(o)), i);
         }
 
         // build <object>: CXX_COMPILER__<target>_<config> <source> || ...   ("$ " and "$:" escape spaces and colons)
@@ -49,6 +66,30 @@ public sealed class BuildImpact
     }
 
     internal static string Unescape(string ninjaPath) => Regex.Replace(ninjaPath, @"\$(.)", "$1");
+    static IEnumerable<string> Tokens(string ninjaList) => Regex.Matches(ninjaList, @"(?:\$.|[^$\s])+").Select(t => t.Value);
+
+    static readonly HashSet<string> SourceTypes = new(StringComparer.OrdinalIgnoreCase) { ".h", ".hpp", ".hxx", ".inl", ".c", ".cc", ".cpp", ".cxx", ".ui", ".qrc" };
+
+    /// <summary>
+    /// True when a source or header the output is built from, through its objects and the libraries it links, is newer than
+    /// the output: the last build did not include the current code. Only files of this output count, not its neighbours.
+    /// ponytail: file times, not `ninja -n` (the template's CONFIGURE_DEPENDS globs make every dry run re-run CMake first).
+    /// Files the build dir generates are skipped; CMakeLists edits only re-run CMake.
+    /// </summary>
+    public bool Stale(string output)
+    {
+        var built = File.GetLastWriteTimeUtc(output);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var todo = new Stack<string>([Path.GetFullPath(output)]);
+        while (todo.TryPop(out var f))
+        {
+            if (!seen.Add(f)) continue;
+            if (inputsByOutput.TryGetValue(f, out var ins)) foreach (var i in ins) todo.Push(i);
+            else if (SourceTypes.Contains(Path.GetExtension(f)) && !f.StartsWith(buildDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && File.GetLastWriteTimeUtc(f) > built) return true;
+        }
+        return false;
+    }
 
     /// <summary>Object files to recompile per target (CMakeFiles/&lt;target&gt;.dir), most first.</summary>
     public List<(string Target, int Files)> Targets(IEnumerable<string> changedFiles)

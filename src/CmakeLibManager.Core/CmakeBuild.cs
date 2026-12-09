@@ -25,7 +25,7 @@ public static class CmakeBuild
         var r = await Git.ExecAsync(cmake, ["--build", p.BuildDir!], workDir: p.BuildDir, env: env, ct: ct);
         var output = (r.Out + "\n" + r.Err).Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
         var errors = output.Where(l => ErrorRx.IsMatch(l)).Distinct().Take(50).ToList();
-        var stale = UnitTests.StaleExes(p);
+        var stale = await UnitTests.StaleExesAsync(p);
         var head = $"{(r.Ok ? "Build finished" : "Build failed")} with cmake --build (no Visual Studio has the project open; preset {p.ActivePreset ?? "?"}, {p.BuildDir}): "
             + $"{errors.Count} error line{(errors.Count == 1 ? "" : "s")}.";
         if (!r.Ok || stale.Count > 0)
